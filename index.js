@@ -723,7 +723,7 @@ async function __ucGet(path){let h={"User-Agent":__ucUA,"Referer":"https://drive
 async function __ucShareToken(pwdId,passcode){if(__ucStoken[pwdId])return __ucStoken[pwdId];let d=await __ucPost("/share/sharepage/token?__t="+Date.now(),{pwd_id:pwdId,passcode:passcode||""});let st=d&&d.data&&d.data.stoken||"";if(st)__ucStoken[pwdId]=st;return st}
 async function __ucWalk(pwdId,stoken,pdirFid,out,depth,limit){if(depth>12||(limit&&out.length>=limit))return;let page=1;for(;;){let d=await __ucGet("/share/sharepage/detail?pr=UCBrowser&fr=pc&pwd_id="+pwdId+"&stoken="+encodeURIComponent(stoken)+"&pdir_fid="+pdirFid+"&force=0&_page="+page+"&_size=50&_sort=file_type:asc,file_name:asc");let items=d&&d.data&&d.data.list||[];if(!items.length)break;for(let it of items){if(it.dir){await __ucWalk(pwdId,stoken,it.fid||"0",out,depth+1,limit)}else if(it.file&&(it.category===1||it.category===2||/\.(mp4|mkv|avi|ts|mov|flv|wmv|rmvb|m4v|webm|mpg|mpeg|3gp|iso)$/i.test(String(it.file_name||"")))){out.push({fid:it.fid||"",file_name:it.file_name||"未命名",size:it.size||0,share_fid_token:it.share_fid_token||"",pwd_id:pwdId,stoken:stoken});if(limit&&out.length>=limit)return}}if(items.length<50)break;page++}}
 async function __ucList(shareUrl,limit){let m=/https:\/\/drive\.uc\.cn\/s\/([0-9a-zA-Z]+)(?:\?pwd=(\w+))?/i.exec(shareUrl||"");if(!m)return[];let pwdId=m[1],pwd=m[2]||"";let st=await __ucShareToken(pwdId,pwd);if(!st)return[];let out=[];await __ucWalk(pwdId,st,"0",out,0,limit||0);return out}
-async function __ucDownloadInfo(pwdId,fid,fidToken){let st=await __ucShareToken(pwdId)||"";let body={fids:[fid],fids_token:[fidToken],pwd_id:pwdId,stoken:st,speedup_session:""};let d=await __ucPost("/file/download?pr=UCBrowser&fr=wechat",body);let arr=d&&d.data||[];if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||""};if(fidToken){let items=await __ucList("https://drive.uc.cn/s/"+pwdId,300);for(let it of items){if(it.fid===fid){body.fids_token=[it.share_fid_token];d=await __ucPost("/file/download?pr=UCBrowser&fr=wechat",body);arr=d&&d.data||[];if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||""};break}}}return{}}
+async function __ucDownloadInfo(pwdId,fid,fidToken){let st=await __ucShareToken(pwdId)||"";let body={fids:[fid],fids_token:[fidToken],pwd_id:pwdId,stoken:st,speedup_session:""};let d=await __ucPost("/file/download?pr=UCBrowser&fr=wechat",body);let arr=d&&d.data||[];if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||"",formatType:arr[0].format_type||""};if(fidToken){let items=await __ucList("https://drive.uc.cn/s/"+pwdId,300);for(let it of items){if(it.fid===fid){body.fids_token=[it.share_fid_token];d=await __ucPost("/file/download?pr=UCBrowser&fr=wechat",body);arr=d&&d.data||[];if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||"",formatType:arr[0].format_type||""};break}}}try{delete __ucStoken[pwdId];let st2=await __ucShareToken(pwdId)||"";if(st2&&st2!==st){body.stoken=st2;let items2=await __ucList("https://drive.uc.cn/s/"+pwdId,300);for(let it2 of items2){if(it2.fid===fid){body.fids_token=[it2.share_fid_token];break}}let d2=await __ucPost("/file/download?pr=UCBrowser&fr=wechat",body);let arr2=d2&&d2.data||[];if(arr2.length&&arr2[0].download_url){console.log("[isoPass] UC免登凭证自愈成功");return{url:arr2[0].download_url,size:Number(arr2[0].size)||0,name:arr2[0].file_name||"",formatType:arr2[0].format_type||""}}}}catch(_he){}return{}}
 async function ucGuestPlayUrl(pwdId,stoken,fid,fidToken){let info=await __ucDownloadInfo(pwdId,fid,fidToken);return info&&info.url||""}
 async function ucGuestRefresh(pwdId,fid,fidToken){let info=await __ucDownloadInfo(pwdId,fid,fidToken);return info&&info.url||""}
 
@@ -762,7 +762,7 @@ async function __qkDownloadInfo(pwdId,fid,fidToken){
  let body={fids:[fid],fids_token:[fidToken],pwd_id:pwdId,stoken:st,speedup_session:""};
  let d=await __qkPost("/file/download?pr=pc&fr=wechat",body);
  let arr=d&&d.data||[];
- if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||""};
+ if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||"",formatType:arr[0].format_type||""};
  if(fidToken){
   let items=await __qkList("https://pan.quark.cn/s/"+pwdId,300);
   for(let it of items){
@@ -770,16 +770,17 @@ async function __qkDownloadInfo(pwdId,fid,fidToken){
     body.fids_token=[it.share_fid_token];
     d=await __qkPost("/file/download?pr=pc&fr=wechat",body);
     arr=d&&d.data||[];
-    if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||""};
+    if(arr.length&&arr[0].download_url)return{url:arr[0].download_url,size:Number(arr[0].size)||0,name:arr[0].file_name||"",formatType:arr[0].format_type||""};
     break;
    }
   }
  }
+ try{delete __qkStoken[pwdId];let st2=await __qkShareToken(pwdId)||"";if(st2&&st2!==st){body.stoken=st2;let items2=await __qkList("https://pan.quark.cn/s/"+pwdId,300);for(let it2 of items2){if(it2.fid===fid){body.fids_token=[it2.share_fid_token];break}}let d2=await __qkPost("/file/download?pr=pc&fr=wechat",body);let arr2=d2&&d2.data||[];if(arr2.length&&arr2[0].download_url){console.log("[isoPass] 夸克免登凭证自愈成功");return{url:arr2[0].download_url,size:Number(arr2[0].size)||0,name:arr2[0].file_name||"",formatType:arr2[0].format_type||""}}}}catch(_he){}
  return {};
 }
 async function quarkGuestPlayUrl(pwdId,stoken,fid,fidToken){let info=await __qkDownloadInfo(pwdId,fid,fidToken);return info&&info.url||""}
 async function quarkGuestRefresh(pwdId,fid,fidToken){let info=await __qkDownloadInfo(pwdId,fid,fidToken);return info&&info.url||""}
-async function rMt(t,e){if(e&&await lw(e),gJ("https://pan.quark.cn")){let r=xw(t);if(r){let n=await YRn(r);return n=n.map(i=>({vod_id:[r.shareId,i.stoken,i.fid,i.share_fid_token,i.subtitle?i.subtitle.fid:"",i.subtitle?i.subtitle.share_fid_token:"",i.quarkIdentity||""].join("*"),vod_name:i.file_name,vod_size:i.size,vod_group:i.vod_group})),panUnlimitedRo(await WBt("quark"),n,"quark")}else return{}}}var kJ={},XRn=64,OJ=1024*512,_De=1024*256;function nMt(){return(globalThis.Pans||[]).find(e=>e.key==="quark")||{}}function iMt(){return nMt().noSaveMode!==!1}function sMt(t){if(!t||t.length<4)return!1;if(t.length>=8&&t[0]===137&&t[1]===80&&t[2]===78&&t[3]===71&&t[4]===13&&t[5]===10&&t[6]===26&&t[7]===10||t[0]===255&&t[1]===216&&t[2]===255)return!0;if(t.length>=6){let e=t.subarray(0,6).toString("ascii");if(e==="GIF87a"||e==="GIF89a")return!0}return t.length>=12&&t.subarray(0,4).toString("ascii")==="RIFF"&&t.subarray(8,12).toString("ascii")==="WEBP"?!0:t[0]===66&&t[1]===77}function ZRn(t){let e=Math.min(t.length-8,_De+4096);for(let r=1;r<=e;r++)if(t[r+4]===102&&t[r+5]===116&&t[r+6]===121&&t[r+7]===112&&t.readUInt32BE(r)>=8)return r;return-1}function eNn(t){let e=Buffer.from("RIFF"),r=t.indexOf(e,1);for(;r>0;){if(r+12<=t.length&&t.subarray(r+8,r+12).toString("ascii")==="AVI ")return r;r=t.indexOf(e,r+1)}return-1}function tNn(t){let e=Math.min(t.length-376,_De+188);for(let r=1;r<=e;r++)if(t[r]===71&&t[r+188]===71&&t[r+376]===71)return r;return-1}function rNn(t){if(!sMt(t))return 0;let e=[ZRn(t),t.indexOf(Buffer.from("FLV"),1),t.indexOf(Buffer.from([26,69,223,163]),1),eNn(t),tNn(t)].filter(n=>Number.isInteger(n)&&n>0);if(!e.length)return 0;let r=Math.min(...e);return r<=0||r>_De?0:r}async function aMt(t,e,r=XRn){if(!t)return{isMasked:!1,skipBytes:0};let n=await Se.get(t,{responseType:"arraybuffer",timeout:1e3*8,maxContentLength:OJ+1024,maxBodyLength:OJ+1024,headers:{...e,Range:`bytes=0-${r-1}`}}).catch(a=>a.response||null);if([401,403,412].includes(n?.status)){let a=new Error("\u5938\u514B\u4E0B\u8F7D\u9274\u6743\u5931\u8D25");throw a.statusCode=n.status,a}if(!n||![200,206].includes(n.status)||!n.data)return null;let i=Buffer.isBuffer(n.data)?n.data:Buffer.from(n.data);if(r<OJ&&sMt(i))return aMt(t,e,OJ);let s=rNn(i);return{isMasked:s>0,skipBytes:s>0?s:0}}async function KBt(t,e,r){if(!t||!e)return{isMasked:!1,skipBytes:0};let n=kJ[t];if(n&&n.downUrl===e&&n.requestCookie===r?.Cookie&&Date.now()-n.checkedAt<300*1e3)return n;let i=await aMt(e,r);if(!i)return{isMasked:!1,skipBytes:0};let s={downUrl:e,requestCookie:r?.Cookie,checkedAt:Date.now(),isMasked:i.isMasked===!0,skipBytes:i.skipBytes||0};return kJ[t]=s,s}async function yDe(t,e,r){let n=await e();if(!n?.download_url)return{down:n,maskInfo:{isMasked:!1,skipBytes:0}};try{return{down:n,maskInfo:await KBt(t,n.download_url,n.headers)}}catch(i){if(![401,403,412].includes(i.statusCode)||(await r.refresh(n.headers?.Cookie),n=await e(),!n?.download_url))throw i;return{down:n,maskInfo:await KBt(t,n.download_url,n.headers)}}}async function BJ(t,e){let r=await lw(t),n=t.params.site,i=t.params.what,s=t.params.shareId,a=t.params.fileId;if(n=="quark"){let o="",c,u,x,l=!1,d=a.split("*"),f=t.params.flag,p=PJ(d[3]);if(i==="guest"){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},p2=a.split("*"),_sid=s,_st=_d(p2[0]),_fid=p2[1],_ft=_d(p2[2]),_hdr=quarkGuestCleanHeaders(),_h=nMt();if(!panStreamGuard("quark",e))return e.code(429).send({code:1,message:"夸克免登并发播放已达上限"});let _dl=await quarkGuestPlayUrl(_sid,_st,_fid,_ft);if(!_dl)return e.code(502).send("quark guest url empty");let _skip=0;try{let _mi=await aMt(_dl,_hdr);_mi&&_mi.isMasked&&(_skip=_mi.skipBytes||0)}catch(_e){}panLog("quark","免登代理播放开始（96线程64KB千兆档）");return await xm(t,e,_dl,_fid,_hdr,{chunkSize:65536,poolSize:96,startupBytes:50331648,startupPoolSize:96,rampUp:!0,timeout:panTimeoutMs(_h),retries:panRetries(_h),skipBytes:_skip,proxyFallback:!0,refreshSource:async()=>{let _nd=await quarkGuestRefresh(_sid,_fid,_ft);if(!_nd)throw new Error("夸克免登直链刷新失败");return{url:_nd,headers:quarkGuestCleanHeaders()}}})}if(i=="trans"){if(o=(await eMt(s,decodeURIComponent(d[0]),d[1],d[2])||[]).filter(I=>I.accessable).find(I=>I.resolution.toLowerCase()==f)?.video_info?.url||"",!o){e.code(500),e.send("quark transcode url empty");return}e.redirect(o);return}else{let _=iMt(),I=f==="down",C=()=>{let D=I;return I=!1,tMt(s,decodeURIComponent(d[0]),d[1],d[2],D)};x=async()=>{l=_&&s!=="own";let D=l?await ADe(s,decodeURIComponent(d[0]),d[1],d[2],{identity:p}):null;return l=!!D?.download_url,l?D:C()};let w;try{w=await yDe(d[1],x,r)}catch(D){if(!l||D.kind==="identity"||D.name==="AbortError")throw D;Np(D),l=!1,x=C,w=await yDe(d[1],x,r)}let R=w.down;if(u=w.maskInfo,c=R?.headers,o=R?.download_url||"",!o){e.code(500),e.send("quark downUrl empty");return}}let h=nMt(),m=panChunkKB(h,1024),g=panPoolSize(h,10),y=u.isMasked&&f=="down"?u.skipBytes:0,b={},A={cookie:c.Cookie,url:o,headers:c,session:r};if(l&&f==="down"&&p&&t.method!=="HEAD"){let _=await uw(t.server,r.cookie);_.enabled&&(b=GBt({db:t.server.db,primary:A,accounts:_.accounts,shareId:s,identity:p,poolSize:g}))}if(!panStreamGuard("quark",e))return e.code(429).send({code:1,message:"\u5938\u514B\u5E76\u53D1\u64AD\u653E\u5DF2\u8FBE\u4E0A\u9650"});panLog("quark","\u5F00\u59CB\u4EE3\u7406\u64AD\u653E\u5938\u514B\u76F4\u94FE");let t0=await xm(t,e,o,d[1],c,{chunkSize:1024*panChunkKB(h,1024),poolSize:panPoolSize(h,10),timeout:panTimeoutMs(h),retries:panRetries(h),skipBytes:y,proxyFallback:!0,...b.multiAccount?b:panStartup(),refreshSource:async _=>{await r.refresh(_.headers.Cookie,_.signal);let I=await x();if(!I?.download_url)throw new Error("\u5938\u514B\u5237\u65B0\u4E0B\u8F7D\u5730\u5740\u5931\u8D25");return Object.assign(A,{url:I.download_url,headers:I.headers,cookie:I.headers.Cookie}),{url:I.download_url,headers:I.headers}}});if(panCleanAfter()&&!l&&s!=="own")await panCleanupSaved("quark");return t0}}async function MJ(t,e){let r=await lw(t),n=t.body.flag,s=t.body.id.split("*"),a=0;if(String(n).includes("免登")){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},_sid=s[0],_st=_d(s[1]),_fid=s[2],_ft=_d(s[3]),_dl=await quarkGuestPlayUrl(_sid,_st,_fid,_ft);if(!_dl)throw Object.assign(new Error("夸克免登直链获取失败，请稍后重试或换集"),{statusCode:502});if(/\.m3u8(\?|$)/i.test(_dl))return{parse:0,url:_dl,header:quarkGuestCleanHeaders()};var _pi=PJ(s[6]);var _isIsoFile=_pi&&Array.isArray(_pi.path)&&/\.iso$/i.test(String(_pi.path[_pi.path.length-1]||""));if(_isIsoFile)return{parse:0,url:["原画",_dl],header:quarkGuestCleanHeaders()};let _o=HRn(t)+t.server.prefix+"/proxy/quark/guest/down/"+encodeURIComponent(_sid)+"/"+encodeURIComponent(_st)+"*"+_fid+"*"+encodeURIComponent(_ft)+"/.bin";return{parse:0,url:_o,header:quarkGuestCleanHeaders()}}if(n.startsWith(await WBt("quark"))){let o=HRn(t)+t.server.prefix+"/proxy/quark",c={parse:0,url:[],header:Object.assign({Cookie:nk},VRn)};s[4]&&(c.extra={subt:`${o}/src/subt/${s[0]}/${encodeURIComponent(s[1])}*${s[4]}*${s[5]}/.bin`});let unlim=panUnlimitedFlag(n),unlimDirect=unlim&&panUnlimitedStrategy()==="direct",skipNoSave=unlim&&!unlimDirect,denySave=panDenySave(),u=iMt(),x=c.url,l=`${encodeURIComponent(s[1])}*${s[2]}*${s[3]}`,d=PJ(s[6])&&l.length+s[6].length<10240?`*${s[6]}`:"",f=`${o}/src/down/${s[0]}/${encodeURIComponent(s[1])}*${s[2]}*${s[3]}${d}/.bin`,p=()=>{x.push("\u4EE3\u7406"),x.push(f)},h=w=>{x.push("\u4EE3\u7406"),x.push(f),x.push("\u539F\u753B"),x.push(w.download_url),w?.headers&&(c.header=w.headers)},m,g=async w=>{try{return await yDe(s[2],w,r)}catch(R){if(R.kind==="identity"||R.name==="AbortError")throw R;return m||=R,Np(R),{}}};if(((u&&!unlim)||unlimDirect)&&s[0]!=="own"){let{down:w,maskInfo:R}=await g(()=>panChainCached("quark|"+s[0]+"|"+s[1]+"|"+s[2]+"|"+s[3],()=>ADe(s[0],s[1],s[2],s[3],{identity:PJ(s[6])})));if(w?.download_url)return panLog("quark","\u514D\u8F6C\u5B58\u76F4\u94FE\u53D6\u94FE\u6210\u529F"),c.header=w.headers,R.isMasked?(p(),c):(h(w),c);unlimDirect&&panLog("quark","\u76F4\u8FDE\u4F18\u5148\uFF1A\u514D\u8F6C\u5B58\u76F4\u94FE\u672A\u53D6\u5230\uFF0C\u6309\u7B56\u7565\u4E0D\u56DE\u9000\u8F6C\u5B58",!0)}let{down:y,maskInfo:b}=(denySave||unlimDirect)&&s[0]!=="own"?{down:null,maskInfo:{}}:await g(()=>tMt(s[0],s[1],s[2],s[3],!0));unlim&&panLog("quark","\u65E0\u9650\u7EBF\u8DEF\u53D6\u94FE\u7B56\u7565="+panUnlimitedStrategy()),(denySave||unlimDirect)&&s[0]!=="own"&&panLog("quark",denySave?"\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0C\u8DF3\u8FC7\u8F6C\u5B58":"\u76F4\u8FDE\u4F18\u5148\u7B56\u7565\uFF1A\u8DF3\u8FC7\u8F6C\u5B58");if(y?.download_url){if(c.header=y.headers,b.isMasked)return p(),c;if(h(y),u&&s[0]==="own")return c}if((unlim||denySave)&&!unlimDirect&&!y?.download_url&&s[0]!=="own"){let{down:Zw,maskInfo:Zv}=await g(()=>ADe(s[0],s[1],s[2],s[3],{identity:PJ(s[6])}));if(Zw?.download_url){if(c.header=Zw.headers,Zv.isMasked)return p(),c;return panLog("quark","\u8F6C\u5B58\u672A\u62FF\u5230\u5730\u5740\uFF0C\u5DF2\u7528\u514D\u8F6C\u5B58\u76F4\u94FE\u515C\u5E95"),x.push("\u65E0\u9650"),x.push(Zw.download_url),c}}let _=[];try{_=(await eMt(s[0],s[1],s[2],s[3])||[]).filter(w=>w.accessable)}catch(w){if(w.name==="AbortError")throw w;m||=w,Np(w)}let I=["\u8D85\u6E05","\u84DD\u5149","\u9AD8\u6E05","\u6807\u6E05","\u666E\u753B","\u6781\u901F"],C=["4k","2k","super","high","low","normal"];if(_.forEach(w=>{a=C.indexOf(w.resolution),x.push(I[a]),x.push(`${o}/trans/${w.resolution.toLowerCase()}/${s[0]}/${encodeURIComponent(s[1])}*${s[2]}*${s[3]}/.mp4`)}),!x.length)throw m||Object.assign(new Error("\u5938\u514B\u6682\u65E0\u53EF\u7528\u64AD\u653E\u7EBF\u8DEF"),{statusCode:502});return c}}var FJ=He(Ex(),1);var nNn=600*1e3,vx={DeviceID:"07b48aaba8a739356ab8107b5e230ad4",RefreshToken:"",AccessToken:""},Vs={api:"https://open-api-drive.uc.cn",clientID:"5acf882d27b74502b7040b0c65519aa7",signKey:"l3srvtd7p42l0d0x1u8d7yc8ye9kki4d",appVer:"1.6.8",channel:"UCTVOFFICIALWEB",codeApi:"https://api.extscreen.com/ucdrive"};function hMt(t){return String(t||"").split(",")[0].trim()}function cMt(t){return hMt(t).replace(/^\w+:\/\//,"").split("/")[0].trim()}function iNn(t){let ov=panProxyBase();if(ov)return ov;let e=String(t?.server?.address?.()?.url||"").trim(),n=cMt(t?.headers?.["x-forwarded-host"])||cMt(t?.headers?.host);if(!n)return e;let i=hMt(t?.headers?.["x-forwarded-proto"]),s=e.startsWith("https://")?"https":"http";return`${i||String(t?.protocol||"").trim()||s}://${n}`}function sNn(t){return FJ.default.MD5(t).toString().slice(0,16)}function dw(t,e){return FJ.default.MD5(t+e).toString().slice(0,16)}function qJ(t,e,r,n){let i=t+"&"+e+"&"+r+"&"+n;return FJ.default.SHA256(i).toString()}function vDe(t){return String(t||"").trim()}function EDe(t){let e=Number(t);return Number.isFinite(e)&&e>0?e:0}function aNn(t){if(!t||typeof t!="string")return null;let e=t.trim();if(!e.startsWith("{"))return null;try{let r=JSON.parse(e);return r&&typeof r=="object"&&!Array.isArray(r)?r:null}catch{return null}}function q3(t,e=Date.now()){if(!t)return null;let r=typeof t=="string"?aNn(t)||t.trim():t;if(!r)return null;if(typeof r=="string")return{access_token:r};if(typeof r!="object"||Array.isArray(r))return null;let n=vDe(r.access_token||r.accessToken||r.token),i=vDe(r.refresh_token||r.refreshToken),s=EDe(r.expires_in||r.expiresIn),a=EDe(r.expires_at||r.expiresAt||r.expire_time||r.expireTime);if(!n&&!i)return null;let o={access_token:n};return i&&(o.refresh_token=i),s&&(o.expires_in=s),a?o.expires_at=a:s&&(o.expires_at=e+s*1e3),r.scope&&(o.scope=r.scope),(r.token_type||r.tokenType)&&(o.token_type=r.token_type||r.tokenType),o.updated_at=EDe(r.updated_at||r.updatedAt)||e,o}function jJ(t){let e=q3(t);return e?JSON.stringify(e):""}function oNn(t,e=Date.now()){return!!(t?.refresh_token&&t?.expires_at&&e+nNn>=t.expires_at)}function uMt(t={}){let e=Math.floor(Date.now()/1e3).toString()+"000";return{req_id:dw(vx.DeviceID,e),app_ver:Vs.appVer,device_id:vx.DeviceID,device_brand:"Xiaomi",platform:"tv",device_name:"M2004J7AC",device_model:"M2004J7AC",build_device:"M2004J7AC",build_product:"M2004J7AC",device_gpu:"Adreno (TM) 550",activity_rect:"{}",channel:Vs.channel,...t}}async function xMt(t){let e=await Me.post(`${Vs.codeApi}/token`,JSON.stringify(t),{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",Accept:"application/json, text/plain, */*","Content-Type":"application/json"},validateStatus:r=>r<500});return e.data?.code!==200||!e.data?.data?null:q3(e.data.data)}async function cNn(t){if(!t?.refresh_token||!ak)return null;let e=uMt({grant_type:"refresh_token",refresh_token:t.refresh_token}),r=await xMt(e).catch(()=>null);return r?.access_token||(r=await xMt(uMt({refresh_token:t.refresh_token})).catch(()=>null)),r?.access_token?(r.refresh_token||(r.refresh_token=t.refresh_token),!r.expires_in&&t.expires_in&&(r.expires_in=t.expires_in),!r.expires_at&&r.expires_in&&(r.expires_at=Date.now()+r.expires_in*1e3),await TDe(CDe,HJ,jJ(r)),r):null}async function lMt(t,e=!1){if(!t?.access_token)return"";if((e||oNn(t))&&t.refresh_token){let r=await cNn(t);if(r?.access_token)return Object.assign(t,r),r.access_token}return t.access_token}function mMt(t){let r=/https:\/\/drive\.uc\.cn\/s\/([^\\|#/?]+)/.exec(t);return r?{shareId:r[1],folderId:"0"}:null}var Dp="pr=UCBrowser&fr=pc",F3={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) uc-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch",Referer:"https://drive.uc.cn"};function gMt(){return(globalThis.Pans||[]).find(e=>e?.key==="uc")?.noSaveMode!==!1}var ak=null,$J="https://pc-api.uc.cn/1/clouddrive/",E7="",yMt="cookie",CDe="token",IDe="ut",SDe=["cookie"],HJ=["token"],UJ=["ut"],dMt="CatPawPlay",$3=null,LJ="",sk=(t,e)=>yo(ak,{path:"/uc",key:t,legacySeeds:e}),TDe=(t,e,r)=>P0(ak,{path:"/uc",key:t,legacySeeds:e},r);async function wDe(t){ak=t.server.db;let e=t.server.config?.uc||{};if(SDe=[e.cookie,"cookie"],HJ=[e.token,"token"],UJ=[e.ut,"ut"],E7=String(await sk(yMt,SDe)||e.cookie||"").trim(),LJ=await sk(IDe,UJ),!LJ)try{await Se.get(`${$J}/file`)}catch(r){r?.response?.data?.length&&(LJ=r.response.data,await TDe(IDe,UJ,LJ))}}async function zg(t,e,r,n,i){r=r||{},Object.assign(r,F3),Object.assign(r,{Cookie:E7||""}),n=n||"post";let s=n=="get"?await Se.get(`${$J}/${t}`,{headers:r}).catch(o=>(console.error(o),o?.response?.status===401&&messageToDart({action:"toast",opt:{message:"UC Cookie \u53EF\u80FD\u5DF2\u5931\u6548\uFF0C\u8BF7\u524D\u5F80\u3010\u914D\u7F6E\u3011\u7AD9\u6E90\u91CD\u65B0\u626B\u7801",duration:5}}),o.response||{status:500,data:{}})):await Se.post(`${$J}/${t}`,e,{headers:r}).catch(o=>(console.error(o),o?.response?.status===401&&messageToDart({action:"toast",opt:{message:"UC Cookie \u53EF\u80FD\u5DF2\u5931\u6548\uFF0C\u8BF7\u524D\u5F80\u3010\u914D\u7F6E\u3011\u7AD9\u6E90\u91CD\u65B0\u626B\u7801",duration:5}}),o.response||{status:500,data:{}})),a=i||3;if(s.headers["set-cookie"]){let o=s.headers["set-cookie"].join(";;;").match(/__puus=([^;]+)/);if(o){let c=Lkt(E7,"__puus",o[1]);c!==E7&&(E7=c,ak&&await TDe(yMt,SDe,E7))}}return s.status===429&&a>0?(await Jd(1e3),await zg(t,e,r,n,a-1)):s.data||{}}async function VJ(t,e={},r="post",n=3){let i={...F3,Accept:"application/json, text/plain, */*","Content-Type":"application/json"},s=`${$J}${String(t||"").replace(/^\/+/,"")}`,a=await(r==="get"?Se.get(s,{headers:i}):Se.post(s,e,{headers:i})).catch(o=>o.response||{status:500,data:{}});return(a.status===429||a.status>=500)&&n>0?(await Jd(1e3),await VJ(t,e,r,n-1)):a.data||{}}function bMt(t=""){return t?{"User-Agent":F3["User-Agent"],"Accept-Encoding":"identity","Referer":t+"\\"}:F3}async function fMt(){let t=await zg(`file/sort?${Dp}&pdir_fid=${$3}&_page=1&_size=200&_sort=file_type:asc,updated_at:desc`,{},{},"get");if(t.data&&t.data.list&&t.data.list.length>0){let e=await zg(`file/delete?${Dp}`,{action_type:2,filelist:t.data.list.map(r=>r.fid),exclude_fids:[]});console.log(e)}}async function uNn(t){if($3){t&&await fMt();return}let e=await zg(`file/sort?${Dp}&pdir_fid=0&_page=1&_size=200&_sort=file_type:asc,updated_at:desc`,{},{},"get");if(e.data&&e.data.list){for(let r of e.data.list)if(r.file_name===dMt){$3=r.fid,await fMt();break}}if(!$3){let r=await zg(`file?${Dp}`,{pdir_fid:"0",file_name:dMt,dir_path:"",dir_init_lock:!1});console.log(r),r.data&&r.data.fid&&($3=r.data.fid)}}async function RDe(t){let e=await VJ(`share/sharepage/token?${Dp}`,{pwd_id:t.shareId,passcode:t.sharePwd||""});return e.data?.stoken?e.data:null}var xNn=[".srt",".ass",".scc",".stl",".ttml"];async function lNn(t){let e=typeof t=="string"?mMt(t):t;if(!e)return[];let r=await RDe(e);if(!r)return[];let n=r.stoken,i=[],s=[],a=(c,u)=>c?`${c}/${u}`:u,o=async function(c,u,x,l){let d=l||"",f=100;x=x||1;let p=await VJ(`share/sharepage/detail?${Dp}&pwd_id=${c}&stoken=${encodeURIComponent(n)}&pdir_fid=${u}&force=0&_page=${x}&_size=${f}&_sort=file_type:asc,file_name:asc`,{},"get");if(!p.data)return[];let h=p.data.list;if(!h)return[];let m=[];for(let g of h)if(g.dir===!0)m.push({fid:g.fid,path:a(d,g.file_name)});else if(g.file===!0&&(g.obj_category==="video"||/\.iso$/i.test(String(g.file_name||"")))){if(g.size<1024*1024*5)continue;g.stoken=n,g.vod_group=d,i.push(g)}else g.type==="file"&&xNn.some(y=>g.file_name.endsWith(y))&&s.push(g);if(x<Math.ceil(p.metadata._total/f)){let g=await o(c,u,x+1,d);for(let y of g)h.push(y)}for(let g of m){let y=await o(c,g.fid,1,g.path);for(let b of y)h.push(b)}return h};return await o(e.shareId,e.folderId,1,""),s.length>0&&i.forEach(c=>{var u=cm(c,s);u.bestMatch&&(c.subtitle=u.bestMatch.target)}),i}var pm={};async function AMt(t,e,r,n,i=VJ){if(!t||!r||!n)return null;let s=e;if(s||(s=(await RDe({shareId:t}))?.stoken||""),!s)return null;for(let q of["pr=UCBrowser&fr=wechat",Dp]){let a=await i(`file/download?${q}`,{fids:[r],fids_token:[n],pwd_id:t,stoken:s,speedup_session:""}),o=Array.isArray(a?.data)?a.data[0]:a?.data;if(o?.download_url)return o}return null}async function _Mt(t,e,r,n,i){if(await uNn(i),i){let a=Object.keys(pm);for(let o of a)delete pm[o]}if(!$3||(e||(e=(await RDe({shareId:t}))?.stoken||""),!e))return null;let s=await zg(`share/sharepage/save?${Dp}`,{fid_list:[r],fid_token_list:[n],to_pdir_fid:$3,pwd_id:t,stoken:e,pdir_fid:"0",scene:"link"});if(s.data&&s.data.task_id){let a=0;for(;;){let o=await zg(`task?${Dp}&task_id=${s.data.task_id}&retry_index=${a}`,{},{},"get");if(o.data&&o.data.save_as&&o.data.save_as.save_as_top_fids&&o.data.save_as.save_as_top_fids.length>0)return o.data.save_as.save_as_top_fids[0];if(a++,a>5)break;await Jd(1e3)}}return!1}async function EMt(t,e,r,n){if(!pm[r]){let s=await _Mt(t,e,r,n,!0);if(!s)return null;pm[r]=s}let i=await zg(`file/v2/play?${Dp}`,{fid:pm[r],resolutions:"normal,low,high,super,2k,4k",supports:"fmp4"});return i.data&&i.data.video_list?i.data.video_list:null}function dNn(t){let e=Number(t?.status||0),r=t?.data||{},n=Number(r?.code||r?.status||r?.errno||0),i=String(r?.message||r?.msg||r?.error_info||"").toLowerCase();return e===401||e===403||n===401||n===403||i.includes("token")||i.includes("unauthorized")}async function pMt(t,e){if(!t||!e)return{videoInfo:null,authFailed:!1};let r="/file",n=Math.floor(Date.now()/1e3).toString()+"000",i=vx.DeviceID||sNn(n),s=dw(i,n),a=qJ("GET",r,n,Vs.signKey),o=await Me.request({method:"GET",url:`${Vs.api}${r}`,params:{req_id:s,access_token:e,app_ver:Vs.appVer,device_id:i,device_brand:"Xiaomi",platform:"tv",device_name:"M2004J7AC",device_model:"M2004J7AC",build_device:"M2004J7AC",build_product:"M2004J7AC",device_gpu:"Adreno (TM) 550",activity_rect:"{}",channel:Vs.channel,method:"streaming",group_by:"source",fid:t,resolution:"low,normal,high,super,2k,4k",support:"dolby_vision"},headers:{"User-Agent":"Mozilla/5.0 (Linux; U; Android 9; zh-cn; RMX1931 Build/PQ3A.190605.05081124) AppleWebKit/533.1 (KHTML, like Gecko) Mobile Safari/533.1",Connection:"Keep-Alive","Accept-Encoding":"gzip","x-pan-tm":n,"x-pan-token":a,"content-type":"text/plain;charset=UTF-8","x-pan-client-id":Vs.clientID},validateStatus:u=>u<500}).catch(u=>u.response||{status:500,data:{}}),c=o?.data?.data?.video_info?.filter(u=>u.accessable)?.[0];return c?(c.download_url=c.url,{videoInfo:c,authFailed:!1}):{videoInfo:null,authFailed:dNn(o)}}async function fNn(t,e){let r=`file/download?${Dp}`;e&&(r+=`&ut=${e}`);let n=await zg(r,{fids:[t]});return n.data?n.data[0]:null}async function pNn(t,e,r,n,i){if(!pm[r]){let o=await _Mt(t,e,r,n,i);if(!o)return null;pm[r]=o}let s=q3(await sk(CDe,HJ)),a=await sk(IDe,UJ);if(s?.access_token){let o=await lMt(s),c=await pMt(pm[r],o);if(c.videoInfo)return c.videoInfo;if(c.authFailed&&s.refresh_token){let u=await lMt(s,!0);if(u&&u!==o&&(c=await pMt(pm[r],u),c.videoInfo))return c.videoInfo}}return await fNn(pm[r],a)}async function vMt(t){if(yJ(t)){let e=mMt(t);if(e){let r=await lNn(e);return r=r.map(n=>({vod_id:[e.shareId,n.stoken,n.fid,n.share_fid_token,n.subtitle?n.subtitle.fid:"",n.subtitle?n.subtitle.share_fid_token:""].join("*"),vod_name:n.file_name,vod_size:n.size,vod_group:n.vod_group})),panUnlimitedRo(getPanName("uc"),r,"uc")}else return{}}}async function IMt(t,e){let r=t.params.site,n=t.params.what,i=t.params.shareId,s=t.params.fileId;if(r=="uc"){if(!panStreamGuard("uc",e))return e.code(429).send({code:1,message:"UC \u5E76\u53D1\u64AD\u653E\u5DF2\u8FBE\u4E0A\u9650"});let a="",o={...F3},c=!1,u=s.split("*"),x=t.params.flag,l=gMt();if(n=="trans"){if(panDenySave()){panLog("uc","\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0CUC \u8F6C\u7801\u7EBF\u8DEF\u4E0D\u53EF\u7528");e.code(502),e.send("UC \u5DF2\u5F00\u542F\u7981\u6B62\u8F6C\u5B58\uFF0C\u8F6C\u7801\u7EBF\u8DEF\u4E0D\u53EF\u7528");return}if(await wDe(t),a=(await EMt(i,decodeURIComponent(u[0]),u[1],u[2])||[]).filter(g=>g.accessable).find(g=>g.resolution.toLowerCase()==x)?.video_info?.url||"",!a){e.code(500),e.send("uc transcode url empty");return}e.redirect(a);return}else{let m=null;if(l){if(m=await AMt(i,decodeURIComponent(u[0]),u[1],u[2]),!m){e.code(502),e.send("uc anonymous share download unavailable");return}c=!0,o=bMt(m.download_url)}else{if(panDenySave()){panLog("uc","\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0CUC \u514D\u767B\u5F55\u76F4\u94FE\u4E0D\u53EF\u7528");e.code(502),e.send("UC \u5DF2\u5F00\u542F\u7981\u6B62\u8F6C\u5B58\u4E14\u514D\u767B\u5F55\u76F4\u94FE\u4E0D\u53EF\u7528");return}await wDe(t),m=await pNn(i,decodeURIComponent(u[0]),u[1],u[2],x=="down"),o=Object.assign({Cookie:E7},F3);}if(a=m?.download_url||"",!a){e.code(500),e.send("uc downUrl empty");return}if(x=="redirect"&&!c){e.redirect(a);return}}let f=(globalThis.Pans||[]).find(m=>m.key==="uc")||{},p=panChunkKB(f,1024),h=panPoolSize(f,10);let t0=await xm(t,e,a,u[1],o,{chunkSize:1024*p,poolSize:h,timeout:panTimeoutMs(f),retries:panRetries(f),...panStartup()});if(panCleanAfter()&&!c)await panCleanupSaved("uc");return t0}}async function SMt(t,e){let r=t.body.flag,i=t.body.id.split("*"),s=0;if(r.startsWith(getPanName("uc"))){if(r.includes("免登")){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},_sid=i[0],_st=_d(i[1]),_fid=i[2],_ft=_d(i[3]),_dl=await ucGuestPlayUrl(_sid,_st,_fid,_ft);if(!_dl)throw Object.assign(new Error("UC免登直链获取失败，请稍后重试或换集"),{statusCode:502});var _isIsoFile=/\.iso/i.test(_dl);if(_isIsoFile)return{parse:0,url:["原画",_dl],header:ucGuestCleanHeaders(_dl)};if(/\.m3u8(\?|$)/i.test(_dl))return{parse:0,url:_dl,header:ucGuestCleanHeaders(_dl)};return{parse:0,url:_dl,header:ucGuestCleanHeaders(_dl)}}let a=iNn(t)+t.server.prefix+"/proxy/uc";if(panUnlimitedFlag(r)){panLog("uc","\u8FDB\u5165 UC \u65E0\u9650\u7EBF\u8DEF\uFF0C\u5148\u8BD5\u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE");let Zu=await panChainCached("uc|"+i[0]+"|"+i[1]+"|"+i[2]+"|"+i[3],()=>AMt(i[0],i[1],i[2],i[3])).catch(Zq=>(panLog("uc","\u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE\u5931\u8D25\uFF1A"+(Zq?.message||Zq)+"\uFF0C\u56DE\u9000\u539F\u6D41\u7A0B",!0),null));if(Zu?.download_url){if(/\.iso/i.test(Zu.download_url))return{parse:0,url:["\u65E0\u9650",Zu.download_url],header:bMt(Zu.download_url)};let Zy={parse:0,url:["\u65E0\u9650",Zu.download_url,"\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],header:bMt(Zu.download_url)};return i[4]&&(Zy.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),Zy}}if(gMt()){let g=await AMt(i[0],i[1],i[2],i[3]);if(!g?.download_url)throw new Error("UC \u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE\u83B7\u53D6\u5931\u8D25");let y={parse:0,url:["\u539F\u753B",g.download_url,"\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],header:bMt(g.download_url)};return i[4]&&(y.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),y}await wDe(t);let c=(await EMt(i[0],i[1],i[2],i[3])||[]).filter(g=>g.accessable),u=[],x=["\u8D85\u6E05","\u84DD\u5149","\u9AD8\u6E05","\u6807\u6E05","\u666E\u753B","\u6781\u901F"],l=["4k","2k","super","high","low","normal"],f=!!q3(await sk(CDe,HJ))?.access_token,p=["\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],h=["\u539F\u753B",`${a}/src/redirect/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`];f?u.push(...h,...p):u.push(...p,...h);let m={parse:0,url:u,header:Object.assign({Cookie:E7},F3)};return f&&(m.header=void 0),i[3]&&(m.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),c.forEach(g=>{s=l.indexOf(g.resolution),u.push(x[s]),u.push(`${a}/trans/${g.resolution.toLowerCase()}/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.mp4`)}),m}}var j3=He(ew(),1),XMt=He(BMt(),1),S7=He(require("crypto"),1);var kDe,hw={},v7={set(t,e){hw[t]=e,kDe.push(`/tyi/${t}`,e)},get(t){return hw[t]}},MMt=(t,e={})=>{let r=e.method||"GET",n=e.headers||{};return Me({method:r,url:t,headers:n,transformResponse:[i=>i]}).then(i=>({ok:i.status===200,status:i.status,statusText:i.statusText,url:i.config.url,text:()=>Promise.resolve(i.data),json:()=>Promise.resolve(JSON.parse(i.data)),headers:i.headers})).catch(i=>i.response?{ok:!1,status:i.response.status,statusText:i.response.statusText,url:i.config.url,text:()=>Promise.resolve(i.response.data),json:()=>Promise.resolve(JSON.parse(i.response.data)),headers:i.response.headers}:i.request?{ok:!1,status:0,statusText:"No response received",text:()=>Promise.resolve(""),json:()=>Promise.reject(new Error("No response received"))}:Promise.reject(i))},BDe=(0,XMt.default)({storeAsString:!0}),bNn=(t,e)=>t?`${t}/${e}`:e,LMt="video",JJ="cas",ANn=new Set([JJ]),_Nn=new Set(["mp4","m4v","mkv","avi","mov","flv","ts","m2ts","m3u8","mpd","webm","wmv","rmvb","rm","f4v","m4s"]),UMt="02",YJ="8025431004",$Mt="10020",ENn="6.2",ok="https://cloud.189.cn",ck="https://open.e.189.cn",Sc="https://api.cloud.189.cn",KJ="https://upload.cloud.189.cn",FMt="https://m.cloud.189.cn/zhuanti/2020/loginErrorPc/index.html",vNn="web_cloud.189.cn",tf={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",Accept:"application/json;charset=UTF-8","Accept-Encoding":"gzip, deflate, br, zstd"},WJ="CatPawPlay",DDe={"User-Agent":tf["User-Agent"],Accept:"text/plain,application/json;charset=UTF-8,*/*","Accept-Encoding":tf["Accept-Encoding"]},INn=new Set(["UNABLE_TO_VERIFY_LEAF_SIGNATURE","UNABLE_TO_VERIFY_FIRST_CERTIFICATE","SELF_SIGNED_CERT_IN_CHAIN","DEPTH_ZERO_SELF_SIGNED_CERT","CERT_HAS_EXPIRED","ERR_TLS_CERT_ALTNAME_INVALID"]);function SNn(t){let e=new Map;return String(t||"").split(";").map(r=>r.trim()).filter(Boolean).forEach(r=>{let n=r.indexOf("=");if(n<=0)return;let i=r.slice(0,n).trim(),s=r.slice(n+1).trim();i&&e.set(i,s)}),e}function PDe(t,e){let r=SNn(t);return(Array.isArray(e)?e:e?[e]:[]).forEach(i=>{let s=String(i||"").split(";")[0].trim();if(!s)return;let a=s.indexOf("=");if(a<=0)return;let o=s.slice(0,a).trim(),c=s.slice(a+1).trim();o&&r.set(o,c)}),Array.from(r.entries()).map(([i,s])=>`${i}=${s}`).join("; ")}function qMt(){return{clientType:"TELEPC",version:ENn,channelId:vNn,rand:`${Math.floor(Math.random()*1e5)}_${Math.floor(Math.random()*1e10)}`}}function wNn(t){let e=String(t?.code||"").trim().toUpperCase(),r=String(t?.message||"").trim();return INn.has(e)||/unable to verify the first certificate|self[ -]signed certificate|certificate/i.test(r)}async function I7(t,e=""){try{return await Me(t)}catch(r){if(!wNn(r))throw r;return r?.code,r?.message||String(r),Ur(t?.url||"",260),await Se({...t,proxy:!1})}}function CNn(){return new Date().toUTCString()}function TNn(t,e){let r=new URLSearchParams;Object.keys(t||{}).sort().forEach(i=>{let s=t[i];s!=null&&r.append(i,String(s))});let n=S7.default.createCipheriv("aes-128-ecb",Buffer.from(String(e||"").slice(0,16),"utf8"),null);return n.setAutoPadding(!0),Buffer.concat([n.update(r.toString(),"utf8"),n.final()]).toString("hex").toUpperCase()}function RNn(t,e,r,n,i,s=""){let a=new URL(n).pathname,o=`SessionKey=${e}&Operate=${r.toUpperCase()}&RequestURI=${a}&Date=${i}${s?`&params=${s}`:""}`;return S7.default.createHmac("sha1",Buffer.from(String(t||""),"utf8")).update(o,"utf8").digest("hex").toUpperCase()}function jMt(t,e){return S7.default.publicEncrypt({key:t,padding:S7.default.constants.RSA_PKCS1_PADDING},Buffer.from(String(e||""),"utf8")).toString("hex").toUpperCase()}function Fn(t,e){let r=String(t||"").match(new RegExp(`<${e}>([\\s\\S]*?)</${e}>`,"i"));return r?r[1].trim():""}function HMt(t){let e=Number(t||0),r=1024*1024*10;return e>r*2*999?Math.max(Math.ceil(e/1999/r),5)*r:e>r*999?r*2:r}function pu(t){if(typeof t=="string")return t;if(t==null)return"";try{return JSON.stringify(t)}catch{return String(t)}}function du(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let s=r.res_code??r.ResCode??"",a=r.res_message??r.ResMessage??"";if(typeof s=="number"&&s!==0||typeof s=="string"&&s)return`res_code=${s}${a?` ${a}`:""}`.trim();let o=r.code||r.errorCode||"",c=r.message||r.msg||r.errorMsg||r.error||"";if(o&&o!=="SUCCESS"&&o!=="0")return`code=${o}${c?` ${c}`:""}`.trim();if(!o&&c)return String(c)}let n=Fn(e,"code"),i=Fn(e,"message")||Fn(e,"msg");return n&&n!=="SUCCESS"&&n!=="0"?`code=${n}${i?` ${i}`:""}`.trim():""}function NNn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)&&(r.sessionKey||r.sessionSecret||r.accessToken))return r;if(!e||e[0]!=="<")return null;let n=["loginName","sessionKey","sessionSecret","familySessionKey","familySessionSecret","accessToken","refreshToken","isSaveName","keepAlive","getFileDiffSpan","getUserInfoSpan"],i={};return n.forEach(s=>{let a=Fn(e,s);a&&(i[s]=a)}),i.sessionKey&&i.sessionSecret?i:null}function VMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);return r&&typeof r=="object"&&!Array.isArray(r)&&r.data&&typeof r.data=="object"?r.data:null}function GMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);return r&&typeof r=="object"&&!Array.isArray(r)&&r.file&&typeof r.file=="object"?r.file:null}function QMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=String(r?.fileDownloadUrl||"");return n||Fn(e,"fileDownloadUrl")}function DNn(t){if(t&&typeof t=="object"&&!Array.isArray(t))return t;let e=pu(t).trim();if(!e)return null;try{return BDe.parse(e)}catch{return _l(e)}}function zMt(t,e){let r=String(t||""),n=new RegExp(`<${e}>([\\s\\S]*?)</${e}>`,"ig"),i=[],s;for(;(s=n.exec(r))!==null;){let a=s[1],o=Fn(a,"icon"),c={id:Fn(a,"id"),parentId:Fn(a,"parentId"),name:rf(Fn(a,"name")),size:Number(Fn(a,"size")||0),md5:Fn(a,"md5"),fileCata:Fn(a,"fileCata"),mediaType:Fn(a,"mediaType"),createDate:Fn(a,"createDate"),lastOpTime:Fn(a,"lastOpTime"),icon:o?{smallUrl:rf(Fn(o,"smallUrl")),largeUrl:rf(Fn(o,"largeUrl")),max600:rf(Fn(o,"max600")),mediumUrl:rf(Fn(o,"mediumUrl"))}:void 0};Object.keys(c).forEach(u=>{(c[u]===""||c[u]===void 0)&&delete c[u]}),(c.id!==void 0||c.name)&&i.push(c)}return i}function PNn(t){let e=pu(t).trim(),r=DNn(t)||{},n=r?.fileListAO||r?.data?.fileListAO||{},i=Array.isArray(n?.folderList)?n.folderList:[],s=Array.isArray(n?.fileList)?n.fileList:[];if(i.length===0&&s.length===0&&e.startsWith("<")){let a=Fn(e,"fileList")||e;i=zMt(a,"folder"),s=zMt(a,"file")}return{count:Number(n?.count||Fn(e,"count")||i.length+s.length||0),folderList:i,fileList:s,data:r}}function YMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=String(r?.taskId||r?.taskID||"");return n||Fn(e,"taskId")||Fn(e,"taskID")}function ONn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=r?.taskStatus??r?.TaskStatus??"";if(n!==""&&n!==void 0&&n!==null)return Number(n);let i=Fn(e,"taskStatus")||Fn(e,"TaskStatus");return i?Number(i):0}function kNn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=s=>Array.isArray(s)?s.filter(Boolean):s&&typeof s=="object"?[s]:[],i=n(r?.familyInfoResp);if(i.length===0&&(i=n(r?.data?.familyInfoResp)),i.length===0&&e.startsWith("<")&&(i=(String(e).match(/<familyInfoResp>([\s\S]*?)<\/familyInfoResp>/ig)||[]).map(a=>({familyId:Fn(a,"familyId"),remarkName:Fn(a,"remarkName"),useFlag:Fn(a,"useFlag"),userRole:Fn(a,"userRole")})).filter(a=>String(a?.familyId||"")),i.length===0)){let a=Fn(e,"familyId");a&&(i=[{familyId:a,remarkName:Fn(e,"remarkName"),useFlag:Fn(e,"useFlag"),userRole:Fn(e,"userRole")}])}return i.map(s=>({familyId:String(s?.familyId||s?.familyID||""),remarkName:String(s?.remarkName||""),useFlag:Number(s?.useFlag||0),userRole:Number(s?.userRole||0)})).filter(s=>s.familyId)}function ZMt(t){let e=String(t||"").trim().toLowerCase(),r=e.lastIndexOf(".");return r>=0?e.slice(r+1):""}function BNn(t){return ANn.has(ZMt(t))}function _l(t){let e=typeof t=="string"?t.trim():"";if(!e||!/^[\[{]/.test(e))return null;try{return JSON.parse(e)}catch{return null}}function rf(t){return String(t??"").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#39;/gi,"'")}function hm(t){let e=rf(t).trim();return e?/^\/\//.test(e)?`http:${e}`:/^(https?:\/\/)/i.test(e)?e:"":""}function MNn(t){return rf(t).replace(/([?&](?:sig|sk|token|expired)=)[^&<\s]+/ig,"$1***").replace(/(SSON=)[^;]+/ig,"$1***").replace(/(OPENINFO=)[^;]+/ig,"$1***").replace(/(JSESSIONID=)[^;]+/ig,"$1***").replace(/(COOKIE_LOGIN_USER=)[^;]+/ig,"$1***")}function Ur(t,e=220){let r=MNn(String(t??"")).replace(/\s+/g," ").trim();return r.length>e?`${r.slice(0,e)}...`:r}function pw(t){if(!t)return"none";let e=String(t).split(";").map(r=>r.split("=")[0].trim()).filter(Boolean);return`${e.slice(0,5).join(",")}${e.length>5?`,+${e.length-5}`:""}`}function fu(t){try{let e=hm(t);return e?new URL(e).host:""}catch{return""}}function LNn(t){try{let e=hm(t);return e?ZMt(new URL(e).pathname):""}catch{return""}}function KMt(t){return _Nn.has(LNn(t))}function UNn(t){let r=String(t||"").match(/\/(\d+)$/);if(!r)return 0;let n=Number(r[1]);return Number.isFinite(n)?n:0}function $Nn(t){let e=String(t||"").replace(/\s+/g,"").trim();if(!e||e.length<24||e.length%4!==0||/[^A-Za-z0-9+/=]/.test(e))return null;try{let r=Buffer.from(e,"base64").toString("utf8").trim(),n=_l(r);return!n||typeof n!="object"||Array.isArray(n)||!n.md5&&!n.sliceMd5&&!n.create_time?null:{raw:r,data:n}}catch{return null}}function ODe(t){return!t||typeof t!="object"?{}:{name:t.name||"",size:t.size||0,md5:t.md5||"",sliceMd5:t.sliceMd5||"",create_time:t.create_time||""}}function WMt(t){let e=String(t??"");try{return decodeURIComponent(e.replace(/\+/g,"%20"))}catch{return e}}function FNn(t){let e=String(t??"");try{return decodeURIComponent(e)}catch{return e}}function qNn(t,e=""){let r=String(t||"").trim(),i=FNn(r)||r,s={shareCode:"",accessCode:String(e||"").trim()},a=i.match(/https?:\/\/cloud\.189\.cn\/web\/share\?code=([^&#\s\uFF08(]+)/i),o=i.match(/https?:\/\/cloud\.189\.cn\/t\/([^?&#\s\uFF08(]+)/i);if(a?.[1]?s.shareCode=a[1]:o?.[1]?s.shareCode=o[1]:/^https?:\/\//i.test(i)||(s.shareCode=i.split(/[\s\uFF08(]/)[0]),!s.accessCode){let c=i.match(/(?:访问码|提取码|密码)\s*[：:]\s*([a-zA-Z0-9]+)/);s.accessCode=c?.[1]||""}return s}function eLt(t){let e=String(t||"").trim();if(!e)return null;let r=_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let i={};return Object.keys(r).forEach(s=>{let a=r[s];if(a==null)return;let o=String(s).trim(),c=String(a).trim();o&&c&&(i[o]=c)}),Object.keys(i).length>0?i:null}let n={};return e.split(/[&;]/).forEach(i=>{let[s,...a]=i.split("=");if(!s||a.length===0)return;let o=WMt(s.trim()),c=WMt(a.join("=").trim());o&&c&&(n[o]=c)}),Object.keys(n).length>0?n:null}function jNn(t,e){let r=hm(e);r&&!t.includes(r)&&t.push(r)}function uk(t,e=[],r=0){if(!t||r>4)return e;if(typeof t=="string")return jNn(e,t),e;if(Array.isArray(t))return t.forEach(s=>uk(s,e,r+1)),e;if(typeof t!="object")return e;let n=["downloadUrl","downloadURL","fileDownloadUrl","fileDownloadURL","contentUrl","contentURL","redirectUrl","redirectURL","sourceUrl","sourceURL","location","url"];for(let s of n)s in t&&uk(t[s],e,r+1);if(e.length>0)return e;let i=["data","result","normal","file","download","downloadInfo"];for(let s of i)s in t&&uk(t[s],e,r+1);return e}function JMt(t){let e=String(t||"").trim();if(!e)return null;let r=e.indexOf("|"),n=r>=0?e.slice(0,r).trim():e,i=r>=0?e.slice(r+1).trim():"",s=hm(n);if(s){let c=eLt(i);return c?{url:s,header:c}:{url:s}}let a=rf(e).match(/((?:https?:)?\/\/[^<\s]+)/i);if(!a)return null;let o=hm(a[1]);return o?{url:o}:null}function fw(t){let e=String(t||"").replace(/^\uFEFF/,"").trim();if(!e||/^<!doctype html/i.test(e)||/^<html/i.test(e))return null;let r=_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let n=hm(r.url);if(n){let i=eLt(r.header||r.headers);return i?{url:n,header:i}:{url:n}}}for(let n of e.split(/\r?\n/)){let i=n.trim();if(!i||i.startsWith("#"))continue;let s=JMt(i);if(s)return s}return JMt(e)}var MDe=class{publicKey=null;setPublicKey(e){this.publicKey=e}encrypt(e){let r=Buffer.from(e,"utf8");return S7.default.publicEncrypt({key:this.publicKey,padding:S7.default.constants.RSA_PKCS1_PADDING},r).toString("base64")}},mw=async t=>{kDe=t.server.db,hw=await kDe.getObjectDefault("/tyi",{}),hw?.cloud_account,hw?.cloud_password,pw(hw?.cloud_cookie)},LDe=class{constructor(){this.regex=/https?:\/\/cloud\.189\.cn\/web\/share\?code=([^&]+)/,this.config={clientId:"538135150693412",model:"KB2000",version:"9.0.6",pubKey:"MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCZLyV4gHNDUGJMZoOcYauxmNEsKrc0TlLeBEVVIIQNzG4WqjimceOj5R9ETwDeeSN3yejAKLGHgx83lyy2wBjvnbfm/nLObyWwQD/09CmpZdxoFYCH6rdDjRpwZOZ2nXSZpgkZXoOBkfNXNxnN74aXtho2dqBynTw3NFTWyQl8BQIDAQAB"},this.headers={"User-Agent":`Mozilla/5.0 (Linux; U; Android 11; ${this.config.model} Build/RP1A.201005.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/74.0.3729.136 Mobile Safari/537.36 Ecloud/${this.config.version} Android/30 clientId/${this.config.clientId} clientModel/${this.config.model} clientChannelId/qq proVersion/1.0.6`,Referer:"https://m.cloud.189.cn/zhuanti/2016/sign/index.jsp?albumBackupOpened=1","Accept-Encoding":"gzip, deflate"},this.api="https://cloud.189.cn/api",this.shareCode="",this.accessCode="",this.shareId="",this.shareMode="",this.isFolder="",this.index=0,this.shareFileCache=new Map,this.lastShareTextResolveReason="",this.pcLoginState=null,this.pcRestoreFolderId="",this.pcFamilyRestoreFolderId="",this.pcFamilyId=""}setShareTextResolveReason(e=""){this.lastShareTextResolveReason=String(e||"")}getShareTextResolveReason(){return this.lastShareTextResolveReason||""}getShareFileCacheKey(e,r){return`${r||""}:${e||""}`}cacheShareFileItem(e,r,n,i={}){!e||!r||!n||typeof n!="object"||this.shareFileCache.set(this.getShareFileCacheKey(e,r),{...n,...i})}getCachedShareFileItem(e,r){return this.shareFileCache.get(this.getShareFileCacheKey(e,r))||null}async init(){this.account&&console.log("\u5929\u7FFC\u8D26\u53F7\u83B7\u53D6\u6210\u529F\uFF1A"+this.account),this.password&&console.log("\u5929\u7FFC\u5BC6\u7801\u83B7\u53D6\u6210\u529F\uFF1A"+this.password),this.cookie?console.log("\u5929\u7FFCcookie\u83B7\u53D6\u6210\u529F"+this.cookie):v7.set("cloud_cookie",await this.login(this.account,this.password))}get account(){return v7.get("cloud_account")}get password(){return v7.get("cloud_password")}get cookie(){return v7.get("cloud_cookie")}async login(e,r){try{let n=await Me.post("https://open.e.189.cn/api/logbox/config/encryptConf.do?appId=cloud"),i=n.data.data.pubKey;n=await Me.get("https://cloud.189.cn/api/portal/loginUrl.action?redirectURL=https://cloud.189.cn/web/redirect.html?returnURL=/main.action");let s=n.request.path.match(/reqId=(\w+)/)[1],o={"Content-Type":"application/x-www-form-urlencoded","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:74.0) Gecko/20100101 Firefox/76.0",Referer:"https://open.e.189.cn/",Lt:n.request.path.match(/lt=(\w+)/)[1],Reqid:s},c={version:"2.0",appKey:"cloud"};n=await Me.post("https://open.e.189.cn/api/logbox/oauth2/appConf.do",j3.default.stringify(c),{headers:o});let u=n.data.data.returnUrl,x=n.data.data.paramId,l=`-----BEGIN PUBLIC KEY-----
+async function rMt(t,e){if(e&&await lw(e),gJ("https://pan.quark.cn")){let r=xw(t);if(r){let n=await YRn(r);return n=n.map(i=>({vod_id:[r.shareId,i.stoken,i.fid,i.share_fid_token,i.subtitle?i.subtitle.fid:"",i.subtitle?i.subtitle.share_fid_token:"",i.quarkIdentity||""].join("*"),vod_name:i.file_name,vod_size:i.size,vod_group:i.vod_group})),panUnlimitedRo(await WBt("quark"),n,"quark")}else return{}}}var kJ={},XRn=64,OJ=1024*512,_De=1024*256;function nMt(){return(globalThis.Pans||[]).find(e=>e.key==="quark")||{}}function iMt(){return nMt().noSaveMode!==!1}function sMt(t){if(!t||t.length<4)return!1;if(t.length>=8&&t[0]===137&&t[1]===80&&t[2]===78&&t[3]===71&&t[4]===13&&t[5]===10&&t[6]===26&&t[7]===10||t[0]===255&&t[1]===216&&t[2]===255)return!0;if(t.length>=6){let e=t.subarray(0,6).toString("ascii");if(e==="GIF87a"||e==="GIF89a")return!0}return t.length>=12&&t.subarray(0,4).toString("ascii")==="RIFF"&&t.subarray(8,12).toString("ascii")==="WEBP"?!0:t[0]===66&&t[1]===77}function ZRn(t){let e=Math.min(t.length-8,_De+4096);for(let r=1;r<=e;r++)if(t[r+4]===102&&t[r+5]===116&&t[r+6]===121&&t[r+7]===112&&t.readUInt32BE(r)>=8)return r;return-1}function eNn(t){let e=Buffer.from("RIFF"),r=t.indexOf(e,1);for(;r>0;){if(r+12<=t.length&&t.subarray(r+8,r+12).toString("ascii")==="AVI ")return r;r=t.indexOf(e,r+1)}return-1}function tNn(t){let e=Math.min(t.length-376,_De+188);for(let r=1;r<=e;r++)if(t[r]===71&&t[r+188]===71&&t[r+376]===71)return r;return-1}function rNn(t){if(!sMt(t))return 0;let e=[ZRn(t),t.indexOf(Buffer.from("FLV"),1),t.indexOf(Buffer.from([26,69,223,163]),1),eNn(t),tNn(t)].filter(n=>Number.isInteger(n)&&n>0);if(!e.length)return 0;let r=Math.min(...e);return r<=0||r>_De?0:r}async function aMt(t,e,r=XRn){if(!t)return{isMasked:!1,skipBytes:0};let n=await Se.get(t,{responseType:"arraybuffer",timeout:1e3*8,maxContentLength:OJ+1024,maxBodyLength:OJ+1024,headers:{...e,Range:`bytes=0-${r-1}`}}).catch(a=>a.response||null);if([401,403,412].includes(n?.status)){let a=new Error("\u5938\u514B\u4E0B\u8F7D\u9274\u6743\u5931\u8D25");throw a.statusCode=n.status,a}if(!n||![200,206].includes(n.status)||!n.data)return null;let i=Buffer.isBuffer(n.data)?n.data:Buffer.from(n.data);if(r<OJ&&sMt(i))return aMt(t,e,OJ);let s=rNn(i);return{isMasked:s>0,skipBytes:s>0?s:0}}async function KBt(t,e,r){if(!t||!e)return{isMasked:!1,skipBytes:0};let n=kJ[t];if(n&&n.downUrl===e&&n.requestCookie===r?.Cookie&&Date.now()-n.checkedAt<300*1e3)return n;let i=await aMt(e,r);if(!i)return{isMasked:!1,skipBytes:0};let s={downUrl:e,requestCookie:r?.Cookie,checkedAt:Date.now(),isMasked:i.isMasked===!0,skipBytes:i.skipBytes||0};return kJ[t]=s,s}async function yDe(t,e,r){let n=await e();if(!n?.download_url)return{down:n,maskInfo:{isMasked:!1,skipBytes:0}};try{return{down:n,maskInfo:await KBt(t,n.download_url,n.headers)}}catch(i){if(![401,403,412].includes(i.statusCode)||(await r.refresh(n.headers?.Cookie),n=await e(),!n?.download_url))throw i;return{down:n,maskInfo:await KBt(t,n.download_url,n.headers)}}}async function BJ(t,e){let r=await lw(t),n=t.params.site,i=t.params.what,s=t.params.shareId,a=t.params.fileId;if(n=="quark"){let o="",c,u,x,l=!1,d=a.split("*"),f=t.params.flag,p=PJ(d[3]);if(i==="guest"){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},p2=a.split("*"),_sid=s,_st=_d(p2[0]),_fid=p2[1],_ft=_d(p2[2]),_hdr=quarkGuestCleanHeaders(),_h=nMt();if(!panStreamGuard("quark",e))return e.code(429).send({code:1,message:"夸克免登并发播放已达上限"});let _dl=await quarkGuestPlayUrl(_sid,_st,_fid,_ft);if(!_dl)return e.code(502).send("quark guest url empty");let _skip=0;try{let _mi=await aMt(_dl,_hdr);_mi&&_mi.isMasked&&(_skip=_mi.skipBytes||0)}catch(_e){}panLog("quark","免登代理播放开始（192线程256KB千兆档）");return await xm(t,e,_dl,_fid,_hdr,{chunkSize:262144,poolSize:192,startupBytes:50331648,startupPoolSize:192,rampUp:!0,timeout:panTimeoutMs(_h),retries:panRetries(_h),skipBytes:_skip,proxyFallback:!0,refreshSource:async()=>{let _nd=await quarkGuestRefresh(_sid,_fid,_ft);if(!_nd)throw new Error("夸克免登直链刷新失败");return{url:_nd,headers:quarkGuestCleanHeaders()}}})}if(i=="trans"){if(o=(await eMt(s,decodeURIComponent(d[0]),d[1],d[2])||[]).filter(I=>I.accessable).find(I=>I.resolution.toLowerCase()==f)?.video_info?.url||"",!o){e.code(500),e.send("quark transcode url empty");return}e.redirect(o);return}else{let _=iMt(),I=f==="down",C=()=>{let D=I;return I=!1,tMt(s,decodeURIComponent(d[0]),d[1],d[2],D)};x=async()=>{l=_&&s!=="own";let D=l?await ADe(s,decodeURIComponent(d[0]),d[1],d[2],{identity:p}):null;return l=!!D?.download_url,l?D:C()};let w;try{w=await yDe(d[1],x,r)}catch(D){if(!l||D.kind==="identity"||D.name==="AbortError")throw D;Np(D),l=!1,x=C,w=await yDe(d[1],x,r)}let R=w.down;if(u=w.maskInfo,c=R?.headers,o=R?.download_url||"",!o){e.code(500),e.send("quark downUrl empty");return}}let h=nMt(),m=panChunkKB(h,1024),g=panPoolSize(h,10),y=u.isMasked&&f=="down"?u.skipBytes:0,b={},A={cookie:c.Cookie,url:o,headers:c,session:r};if(l&&f==="down"&&p&&t.method!=="HEAD"){let _=await uw(t.server,r.cookie);_.enabled&&(b=GBt({db:t.server.db,primary:A,accounts:_.accounts,shareId:s,identity:p,poolSize:g}))}if(!panStreamGuard("quark",e))return e.code(429).send({code:1,message:"\u5938\u514B\u5E76\u53D1\u64AD\u653E\u5DF2\u8FBE\u4E0A\u9650"});panLog("quark","\u5F00\u59CB\u4EE3\u7406\u64AD\u653E\u5938\u514B\u76F4\u94FE");let t0=await xm(t,e,o,d[1],c,{chunkSize:1024*panChunkKB(h,1024),poolSize:panPoolSize(h,10),timeout:panTimeoutMs(h),retries:panRetries(h),skipBytes:y,proxyFallback:!0,...b.multiAccount?b:panStartup(),refreshSource:async _=>{await r.refresh(_.headers.Cookie,_.signal);let I=await x();if(!I?.download_url)throw new Error("\u5938\u514B\u5237\u65B0\u4E0B\u8F7D\u5730\u5740\u5931\u8D25");return Object.assign(A,{url:I.download_url,headers:I.headers,cookie:I.headers.Cookie}),{url:I.download_url,headers:I.headers}}});if(panCleanAfter()&&!l&&s!=="own")await panCleanupSaved("quark");return t0}}async function MJ(t,e){let r=await lw(t),n=t.body.flag,s=t.body.id.split("*"),a=0;if(String(n).includes("免登")){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},_sid=s[0],_st=_d(s[1]),_fid=s[2],_ft=_d(s[3]),_gi=await __qkDownloadInfo(_sid,_fid,_ft),_dl=_gi&&_gi.url||"";if(!_dl)throw Object.assign(new Error("夸克免登直链获取失败，请稍后重试或换集"),{statusCode:502});if(/\.m3u8(\?|$)/i.test(_dl))return{parse:0,url:_dl,header:quarkGuestCleanHeaders()};var _pi=PJ(s[6]);var _isIsoFile=(_pi&&Array.isArray(_pi.path)&&/\.iso$/i.test(String(_pi.path[_pi.path.length-1]||"")))||/\.iso$/i.test(String(_gi&&_gi.name||""))||/iso9660/i.test(String(_gi&&_gi.formatType||""));if(!_isIsoFile&&globalThis.__isoProbe){try{_isIsoFile=await globalThis.__isoProbe(_dl,quarkGuestCleanHeaders())}catch(_pe){}}if(_isIsoFile){let _oi=HRn(t)+t.server.prefix+"/proxy/quark/guest/down/"+encodeURIComponent(_sid)+"/"+encodeURIComponent(_st)+"*"+_fid+"*"+encodeURIComponent(_ft)+"/.iso";panLog("quark","夸克免登 ISO 直出：整份镜像交播放器解析（泵代理）",!0);return{parse:0,url:["原画",_oi],header:quarkGuestCleanHeaders()}}let _o=HRn(t)+t.server.prefix+"/proxy/quark/guest/down/"+encodeURIComponent(_sid)+"/"+encodeURIComponent(_st)+"*"+_fid+"*"+encodeURIComponent(_ft)+"/.bin";return{parse:0,url:_o,header:quarkGuestCleanHeaders()}}if(n.startsWith(await WBt("quark"))){let o=HRn(t)+t.server.prefix+"/proxy/quark",c={parse:0,url:[],header:Object.assign({Cookie:nk},VRn)};s[4]&&(c.extra={subt:`${o}/src/subt/${s[0]}/${encodeURIComponent(s[1])}*${s[4]}*${s[5]}/.bin`});let unlim=panUnlimitedFlag(n),unlimDirect=unlim&&panUnlimitedStrategy()==="direct",skipNoSave=unlim&&!unlimDirect,denySave=panDenySave(),u=iMt(),x=c.url,l=`${encodeURIComponent(s[1])}*${s[2]}*${s[3]}`,d=PJ(s[6])&&l.length+s[6].length<10240?`*${s[6]}`:"",f=`${o}/src/down/${s[0]}/${encodeURIComponent(s[1])}*${s[2]}*${s[3]}${d}/.bin`,p=()=>{x.push("\u4EE3\u7406"),x.push(f)},h=w=>{x.push("\u4EE3\u7406"),x.push(f),x.push("\u539F\u753B"),x.push(w.download_url),w?.headers&&(c.header=w.headers)},m,g=async w=>{try{return await yDe(s[2],w,r)}catch(R){if(R.kind==="identity"||R.name==="AbortError")throw R;return m||=R,Np(R),{}}};if(((u&&!unlim)||unlimDirect)&&s[0]!=="own"){let{down:w,maskInfo:R}=await g(()=>panChainCached("quark|"+s[0]+"|"+s[1]+"|"+s[2]+"|"+s[3],()=>ADe(s[0],s[1],s[2],s[3],{identity:PJ(s[6])})));if(w?.download_url)return panLog("quark","\u514D\u8F6C\u5B58\u76F4\u94FE\u53D6\u94FE\u6210\u529F"),c.header=w.headers,R.isMasked?(p(),c):(h(w),c);unlimDirect&&panLog("quark","\u76F4\u8FDE\u4F18\u5148\uFF1A\u514D\u8F6C\u5B58\u76F4\u94FE\u672A\u53D6\u5230\uFF0C\u6309\u7B56\u7565\u4E0D\u56DE\u9000\u8F6C\u5B58",!0)}let{down:y,maskInfo:b}=(denySave||unlimDirect)&&s[0]!=="own"?{down:null,maskInfo:{}}:await g(()=>tMt(s[0],s[1],s[2],s[3],!0));unlim&&panLog("quark","\u65E0\u9650\u7EBF\u8DEF\u53D6\u94FE\u7B56\u7565="+panUnlimitedStrategy()),(denySave||unlimDirect)&&s[0]!=="own"&&panLog("quark",denySave?"\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0C\u8DF3\u8FC7\u8F6C\u5B58":"\u76F4\u8FDE\u4F18\u5148\u7B56\u7565\uFF1A\u8DF3\u8FC7\u8F6C\u5B58");if(y?.download_url){if(c.header=y.headers,b.isMasked)return p(),c;if(h(y),u&&s[0]==="own")return c}if((unlim||denySave)&&!unlimDirect&&!y?.download_url&&s[0]!=="own"){let{down:Zw,maskInfo:Zv}=await g(()=>ADe(s[0],s[1],s[2],s[3],{identity:PJ(s[6])}));if(Zw?.download_url){if(c.header=Zw.headers,Zv.isMasked)return p(),c;return panLog("quark","\u8F6C\u5B58\u672A\u62FF\u5230\u5730\u5740\uFF0C\u5DF2\u7528\u514D\u8F6C\u5B58\u76F4\u94FE\u515C\u5E95"),x.push("\u65E0\u9650"),x.push(Zw.download_url),c}}let _=[];try{_=(await eMt(s[0],s[1],s[2],s[3])||[]).filter(w=>w.accessable)}catch(w){if(w.name==="AbortError")throw w;m||=w,Np(w)}let I=["\u8D85\u6E05","\u84DD\u5149","\u9AD8\u6E05","\u6807\u6E05","\u666E\u753B","\u6781\u901F"],C=["4k","2k","super","high","low","normal"];if(_.forEach(w=>{a=C.indexOf(w.resolution),x.push(I[a]),x.push(`${o}/trans/${w.resolution.toLowerCase()}/${s[0]}/${encodeURIComponent(s[1])}*${s[2]}*${s[3]}/.mp4`)}),!x.length)throw m||Object.assign(new Error("\u5938\u514B\u6682\u65E0\u53EF\u7528\u64AD\u653E\u7EBF\u8DEF"),{statusCode:502});return c}}var FJ=He(Ex(),1);var nNn=600*1e3,vx={DeviceID:"07b48aaba8a739356ab8107b5e230ad4",RefreshToken:"",AccessToken:""},Vs={api:"https://open-api-drive.uc.cn",clientID:"5acf882d27b74502b7040b0c65519aa7",signKey:"l3srvtd7p42l0d0x1u8d7yc8ye9kki4d",appVer:"1.6.8",channel:"UCTVOFFICIALWEB",codeApi:"https://api.extscreen.com/ucdrive"};function hMt(t){return String(t||"").split(",")[0].trim()}function cMt(t){return hMt(t).replace(/^\w+:\/\//,"").split("/")[0].trim()}function iNn(t){let ov=panProxyBase();if(ov)return ov;let e=String(t?.server?.address?.()?.url||"").trim(),n=cMt(t?.headers?.["x-forwarded-host"])||cMt(t?.headers?.host);if(!n)return e;let i=hMt(t?.headers?.["x-forwarded-proto"]),s=e.startsWith("https://")?"https":"http";return`${i||String(t?.protocol||"").trim()||s}://${n}`}function sNn(t){return FJ.default.MD5(t).toString().slice(0,16)}function dw(t,e){return FJ.default.MD5(t+e).toString().slice(0,16)}function qJ(t,e,r,n){let i=t+"&"+e+"&"+r+"&"+n;return FJ.default.SHA256(i).toString()}function vDe(t){return String(t||"").trim()}function EDe(t){let e=Number(t);return Number.isFinite(e)&&e>0?e:0}function aNn(t){if(!t||typeof t!="string")return null;let e=t.trim();if(!e.startsWith("{"))return null;try{let r=JSON.parse(e);return r&&typeof r=="object"&&!Array.isArray(r)?r:null}catch{return null}}function q3(t,e=Date.now()){if(!t)return null;let r=typeof t=="string"?aNn(t)||t.trim():t;if(!r)return null;if(typeof r=="string")return{access_token:r};if(typeof r!="object"||Array.isArray(r))return null;let n=vDe(r.access_token||r.accessToken||r.token),i=vDe(r.refresh_token||r.refreshToken),s=EDe(r.expires_in||r.expiresIn),a=EDe(r.expires_at||r.expiresAt||r.expire_time||r.expireTime);if(!n&&!i)return null;let o={access_token:n};return i&&(o.refresh_token=i),s&&(o.expires_in=s),a?o.expires_at=a:s&&(o.expires_at=e+s*1e3),r.scope&&(o.scope=r.scope),(r.token_type||r.tokenType)&&(o.token_type=r.token_type||r.tokenType),o.updated_at=EDe(r.updated_at||r.updatedAt)||e,o}function jJ(t){let e=q3(t);return e?JSON.stringify(e):""}function oNn(t,e=Date.now()){return!!(t?.refresh_token&&t?.expires_at&&e+nNn>=t.expires_at)}function uMt(t={}){let e=Math.floor(Date.now()/1e3).toString()+"000";return{req_id:dw(vx.DeviceID,e),app_ver:Vs.appVer,device_id:vx.DeviceID,device_brand:"Xiaomi",platform:"tv",device_name:"M2004J7AC",device_model:"M2004J7AC",build_device:"M2004J7AC",build_product:"M2004J7AC",device_gpu:"Adreno (TM) 550",activity_rect:"{}",channel:Vs.channel,...t}}async function xMt(t){let e=await Me.post(`${Vs.codeApi}/token`,JSON.stringify(t),{headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",Accept:"application/json, text/plain, */*","Content-Type":"application/json"},validateStatus:r=>r<500});return e.data?.code!==200||!e.data?.data?null:q3(e.data.data)}async function cNn(t){if(!t?.refresh_token||!ak)return null;let e=uMt({grant_type:"refresh_token",refresh_token:t.refresh_token}),r=await xMt(e).catch(()=>null);return r?.access_token||(r=await xMt(uMt({refresh_token:t.refresh_token})).catch(()=>null)),r?.access_token?(r.refresh_token||(r.refresh_token=t.refresh_token),!r.expires_in&&t.expires_in&&(r.expires_in=t.expires_in),!r.expires_at&&r.expires_in&&(r.expires_at=Date.now()+r.expires_in*1e3),await TDe(CDe,HJ,jJ(r)),r):null}async function lMt(t,e=!1){if(!t?.access_token)return"";if((e||oNn(t))&&t.refresh_token){let r=await cNn(t);if(r?.access_token)return Object.assign(t,r),r.access_token}return t.access_token}function mMt(t){let r=/https:\/\/drive\.uc\.cn\/s\/([^\\|#/?]+)/.exec(t);return r?{shareId:r[1],folderId:"0"}:null}var Dp="pr=UCBrowser&fr=pc",F3={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) uc-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch",Referer:"https://drive.uc.cn"};function gMt(){return(globalThis.Pans||[]).find(e=>e?.key==="uc")?.noSaveMode!==!1}var ak=null,$J="https://pc-api.uc.cn/1/clouddrive/",E7="",yMt="cookie",CDe="token",IDe="ut",SDe=["cookie"],HJ=["token"],UJ=["ut"],dMt="CatPawPlay",$3=null,LJ="",sk=(t,e)=>yo(ak,{path:"/uc",key:t,legacySeeds:e}),TDe=(t,e,r)=>P0(ak,{path:"/uc",key:t,legacySeeds:e},r);async function wDe(t){ak=t.server.db;let e=t.server.config?.uc||{};if(SDe=[e.cookie,"cookie"],HJ=[e.token,"token"],UJ=[e.ut,"ut"],E7=String(await sk(yMt,SDe)||e.cookie||"").trim(),LJ=await sk(IDe,UJ),!LJ)try{await Se.get(`${$J}/file`)}catch(r){r?.response?.data?.length&&(LJ=r.response.data,await TDe(IDe,UJ,LJ))}}async function zg(t,e,r,n,i){r=r||{},Object.assign(r,F3),Object.assign(r,{Cookie:E7||""}),n=n||"post";let s=n=="get"?await Se.get(`${$J}/${t}`,{headers:r}).catch(o=>(console.error(o),o?.response?.status===401&&messageToDart({action:"toast",opt:{message:"UC Cookie \u53EF\u80FD\u5DF2\u5931\u6548\uFF0C\u8BF7\u524D\u5F80\u3010\u914D\u7F6E\u3011\u7AD9\u6E90\u91CD\u65B0\u626B\u7801",duration:5}}),o.response||{status:500,data:{}})):await Se.post(`${$J}/${t}`,e,{headers:r}).catch(o=>(console.error(o),o?.response?.status===401&&messageToDart({action:"toast",opt:{message:"UC Cookie \u53EF\u80FD\u5DF2\u5931\u6548\uFF0C\u8BF7\u524D\u5F80\u3010\u914D\u7F6E\u3011\u7AD9\u6E90\u91CD\u65B0\u626B\u7801",duration:5}}),o.response||{status:500,data:{}})),a=i||3;if(s.headers["set-cookie"]){let o=s.headers["set-cookie"].join(";;;").match(/__puus=([^;]+)/);if(o){let c=Lkt(E7,"__puus",o[1]);c!==E7&&(E7=c,ak&&await TDe(yMt,SDe,E7))}}return s.status===429&&a>0?(await Jd(1e3),await zg(t,e,r,n,a-1)):s.data||{}}async function VJ(t,e={},r="post",n=3){let i={...F3,Accept:"application/json, text/plain, */*","Content-Type":"application/json"},s=`${$J}${String(t||"").replace(/^\/+/,"")}`,a=await(r==="get"?Se.get(s,{headers:i}):Se.post(s,e,{headers:i})).catch(o=>o.response||{status:500,data:{}});return(a.status===429||a.status>=500)&&n>0?(await Jd(1e3),await VJ(t,e,r,n-1)):a.data||{}}function bMt(t=""){return t?{"User-Agent":F3["User-Agent"],"Accept-Encoding":"identity","Referer":t+"\\"}:F3}async function fMt(){let t=await zg(`file/sort?${Dp}&pdir_fid=${$3}&_page=1&_size=200&_sort=file_type:asc,updated_at:desc`,{},{},"get");if(t.data&&t.data.list&&t.data.list.length>0){let e=await zg(`file/delete?${Dp}`,{action_type:2,filelist:t.data.list.map(r=>r.fid),exclude_fids:[]});console.log(e)}}async function uNn(t){if($3){t&&await fMt();return}let e=await zg(`file/sort?${Dp}&pdir_fid=0&_page=1&_size=200&_sort=file_type:asc,updated_at:desc`,{},{},"get");if(e.data&&e.data.list){for(let r of e.data.list)if(r.file_name===dMt){$3=r.fid,await fMt();break}}if(!$3){let r=await zg(`file?${Dp}`,{pdir_fid:"0",file_name:dMt,dir_path:"",dir_init_lock:!1});console.log(r),r.data&&r.data.fid&&($3=r.data.fid)}}async function RDe(t){let e=await VJ(`share/sharepage/token?${Dp}`,{pwd_id:t.shareId,passcode:t.sharePwd||""});return e.data?.stoken?e.data:null}var xNn=[".srt",".ass",".scc",".stl",".ttml"];async function lNn(t){let e=typeof t=="string"?mMt(t):t;if(!e)return[];let r=await RDe(e);if(!r)return[];let n=r.stoken,i=[],s=[],a=(c,u)=>c?`${c}/${u}`:u,o=async function(c,u,x,l){let d=l||"",f=100;x=x||1;let p=await VJ(`share/sharepage/detail?${Dp}&pwd_id=${c}&stoken=${encodeURIComponent(n)}&pdir_fid=${u}&force=0&_page=${x}&_size=${f}&_sort=file_type:asc,file_name:asc`,{},"get");if(!p.data)return[];let h=p.data.list;if(!h)return[];let m=[];for(let g of h)if(g.dir===!0)m.push({fid:g.fid,path:a(d,g.file_name)});else if(g.file===!0&&(g.obj_category==="video"||/\.iso$/i.test(String(g.file_name||"")))){if(g.size<1024*1024*5)continue;g.stoken=n,g.vod_group=d,i.push(g)}else g.type==="file"&&xNn.some(y=>g.file_name.endsWith(y))&&s.push(g);if(x<Math.ceil(p.metadata._total/f)){let g=await o(c,u,x+1,d);for(let y of g)h.push(y)}for(let g of m){let y=await o(c,g.fid,1,g.path);for(let b of y)h.push(b)}return h};return await o(e.shareId,e.folderId,1,""),s.length>0&&i.forEach(c=>{var u=cm(c,s);u.bestMatch&&(c.subtitle=u.bestMatch.target)}),i}var pm={};async function AMt(t,e,r,n,i=VJ){if(!t||!r||!n)return null;let s=e;if(s||(s=(await RDe({shareId:t}))?.stoken||""),!s)return null;for(let q of["pr=UCBrowser&fr=wechat",Dp]){let a=await i(`file/download?${q}`,{fids:[r],fids_token:[n],pwd_id:t,stoken:s,speedup_session:""}),o=Array.isArray(a?.data)?a.data[0]:a?.data;if(o?.download_url)return o}return null}async function _Mt(t,e,r,n,i){if(await uNn(i),i){let a=Object.keys(pm);for(let o of a)delete pm[o]}if(!$3||(e||(e=(await RDe({shareId:t}))?.stoken||""),!e))return null;let s=await zg(`share/sharepage/save?${Dp}`,{fid_list:[r],fid_token_list:[n],to_pdir_fid:$3,pwd_id:t,stoken:e,pdir_fid:"0",scene:"link"});if(s.data&&s.data.task_id){let a=0;for(;;){let o=await zg(`task?${Dp}&task_id=${s.data.task_id}&retry_index=${a}`,{},{},"get");if(o.data&&o.data.save_as&&o.data.save_as.save_as_top_fids&&o.data.save_as.save_as_top_fids.length>0)return o.data.save_as.save_as_top_fids[0];if(a++,a>5)break;await Jd(1e3)}}return!1}async function EMt(t,e,r,n){if(!pm[r]){let s=await _Mt(t,e,r,n,!0);if(!s)return null;pm[r]=s}let i=await zg(`file/v2/play?${Dp}`,{fid:pm[r],resolutions:"normal,low,high,super,2k,4k",supports:"fmp4"});return i.data&&i.data.video_list?i.data.video_list:null}function dNn(t){let e=Number(t?.status||0),r=t?.data||{},n=Number(r?.code||r?.status||r?.errno||0),i=String(r?.message||r?.msg||r?.error_info||"").toLowerCase();return e===401||e===403||n===401||n===403||i.includes("token")||i.includes("unauthorized")}async function pMt(t,e){if(!t||!e)return{videoInfo:null,authFailed:!1};let r="/file",n=Math.floor(Date.now()/1e3).toString()+"000",i=vx.DeviceID||sNn(n),s=dw(i,n),a=qJ("GET",r,n,Vs.signKey),o=await Me.request({method:"GET",url:`${Vs.api}${r}`,params:{req_id:s,access_token:e,app_ver:Vs.appVer,device_id:i,device_brand:"Xiaomi",platform:"tv",device_name:"M2004J7AC",device_model:"M2004J7AC",build_device:"M2004J7AC",build_product:"M2004J7AC",device_gpu:"Adreno (TM) 550",activity_rect:"{}",channel:Vs.channel,method:"streaming",group_by:"source",fid:t,resolution:"low,normal,high,super,2k,4k",support:"dolby_vision"},headers:{"User-Agent":"Mozilla/5.0 (Linux; U; Android 9; zh-cn; RMX1931 Build/PQ3A.190605.05081124) AppleWebKit/533.1 (KHTML, like Gecko) Mobile Safari/533.1",Connection:"Keep-Alive","Accept-Encoding":"gzip","x-pan-tm":n,"x-pan-token":a,"content-type":"text/plain;charset=UTF-8","x-pan-client-id":Vs.clientID},validateStatus:u=>u<500}).catch(u=>u.response||{status:500,data:{}}),c=o?.data?.data?.video_info?.filter(u=>u.accessable)?.[0];return c?(c.download_url=c.url,{videoInfo:c,authFailed:!1}):{videoInfo:null,authFailed:dNn(o)}}async function fNn(t,e){let r=`file/download?${Dp}`;e&&(r+=`&ut=${e}`);let n=await zg(r,{fids:[t]});return n.data?n.data[0]:null}async function pNn(t,e,r,n,i){if(!pm[r]){let o=await _Mt(t,e,r,n,i);if(!o)return null;pm[r]=o}let s=q3(await sk(CDe,HJ)),a=await sk(IDe,UJ);if(s?.access_token){let o=await lMt(s),c=await pMt(pm[r],o);if(c.videoInfo)return c.videoInfo;if(c.authFailed&&s.refresh_token){let u=await lMt(s,!0);if(u&&u!==o&&(c=await pMt(pm[r],u),c.videoInfo))return c.videoInfo}}return await fNn(pm[r],a)}async function vMt(t){if(yJ(t)){let e=mMt(t);if(e){let r=await lNn(e);return r=r.map(n=>({vod_id:[e.shareId,n.stoken,n.fid,n.share_fid_token,n.subtitle?n.subtitle.fid:"",n.subtitle?n.subtitle.share_fid_token:""].join("*"),vod_name:n.file_name,vod_size:n.size,vod_group:n.vod_group})),panUnlimitedRo(getPanName("uc"),r,"uc")}else return{}}}async function IMt(t,e){let r=t.params.site,n=t.params.what,i=t.params.shareId,s=t.params.fileId;if(r=="uc"){if(!panStreamGuard("uc",e))return e.code(429).send({code:1,message:"UC \u5E76\u53D1\u64AD\u653E\u5DF2\u8FBE\u4E0A\u9650"});let a="",o={...F3},c=!1,u=s.split("*"),x=t.params.flag,l=gMt();if(n=="trans"){if(panDenySave()){panLog("uc","\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0CUC \u8F6C\u7801\u7EBF\u8DEF\u4E0D\u53EF\u7528");e.code(502),e.send("UC \u5DF2\u5F00\u542F\u7981\u6B62\u8F6C\u5B58\uFF0C\u8F6C\u7801\u7EBF\u8DEF\u4E0D\u53EF\u7528");return}if(await wDe(t),a=(await EMt(i,decodeURIComponent(u[0]),u[1],u[2])||[]).filter(g=>g.accessable).find(g=>g.resolution.toLowerCase()==x)?.video_info?.url||"",!a){e.code(500),e.send("uc transcode url empty");return}e.redirect(a);return}else{let m=null;if(l){if(m=await AMt(i,decodeURIComponent(u[0]),u[1],u[2]),!m){e.code(502),e.send("uc anonymous share download unavailable");return}c=!0,o=bMt(m.download_url)}else{if(panDenySave()){panLog("uc","\u7981\u6B62\u8F6C\u5B58\u5DF2\u5F00\u542F\uFF0CUC \u514D\u767B\u5F55\u76F4\u94FE\u4E0D\u53EF\u7528");e.code(502),e.send("UC \u5DF2\u5F00\u542F\u7981\u6B62\u8F6C\u5B58\u4E14\u514D\u767B\u5F55\u76F4\u94FE\u4E0D\u53EF\u7528");return}await wDe(t),m=await pNn(i,decodeURIComponent(u[0]),u[1],u[2],x=="down"),o=Object.assign({Cookie:E7},F3);}if(a=m?.download_url||"",!a){e.code(500),e.send("uc downUrl empty");return}if(x=="redirect"&&!c){e.redirect(a);return}}let f=(globalThis.Pans||[]).find(m=>m.key==="uc")||{},p=panChunkKB(f,1024),h=panPoolSize(f,10);let t0=await xm(t,e,a,u[1],o,{chunkSize:1024*p,poolSize:h,timeout:panTimeoutMs(f),retries:panRetries(f),...panStartup()});if(panCleanAfter()&&!c)await panCleanupSaved("uc");return t0}}async function SMt(t,e){let r=t.body.flag,i=t.body.id.split("*"),s=0;if(r.startsWith(getPanName("uc"))){if(r.includes("免登")){let _d=x=>{try{return decodeURIComponent(x||"")}catch(e){return x||""}},_sid=i[0],_st=_d(i[1]),_fid=i[2],_ft=_d(i[3]),_dl=await ucGuestPlayUrl(_sid,_st,_fid,_ft);if(!_dl)throw Object.assign(new Error("UC免登直链获取失败，请稍后重试或换集"),{statusCode:502});var _isIsoFile=/\.iso/i.test(_dl);if(_isIsoFile)return{parse:0,url:["原画",_dl],header:ucGuestCleanHeaders(_dl)};if(/\.m3u8(\?|$)/i.test(_dl))return{parse:0,url:_dl,header:ucGuestCleanHeaders(_dl)};return{parse:0,url:_dl,header:ucGuestCleanHeaders(_dl)}}let a=iNn(t)+t.server.prefix+"/proxy/uc";if(panUnlimitedFlag(r)){panLog("uc","\u8FDB\u5165 UC \u65E0\u9650\u7EBF\u8DEF\uFF0C\u5148\u8BD5\u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE");let Zu=await panChainCached("uc|"+i[0]+"|"+i[1]+"|"+i[2]+"|"+i[3],()=>AMt(i[0],i[1],i[2],i[3])).catch(Zq=>(panLog("uc","\u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE\u5931\u8D25\uFF1A"+(Zq?.message||Zq)+"\uFF0C\u56DE\u9000\u539F\u6D41\u7A0B",!0),null));if(Zu?.download_url){if(/\.iso/i.test(Zu.download_url))return{parse:0,url:["\u65E0\u9650",Zu.download_url],header:bMt(Zu.download_url)};let Zy={parse:0,url:["\u65E0\u9650",Zu.download_url,"\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],header:bMt(Zu.download_url)};return i[4]&&(Zy.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),Zy}}if(gMt()){let g=await AMt(i[0],i[1],i[2],i[3]);if(!g?.download_url)throw new Error("UC \u514D\u767B\u5F55\u5206\u4EAB\u76F4\u94FE\u83B7\u53D6\u5931\u8D25");let y={parse:0,url:["\u539F\u753B",g.download_url,"\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],header:bMt(g.download_url)};return i[4]&&(y.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),y}await wDe(t);let c=(await EMt(i[0],i[1],i[2],i[3])||[]).filter(g=>g.accessable),u=[],x=["\u8D85\u6E05","\u84DD\u5149","\u9AD8\u6E05","\u6807\u6E05","\u666E\u753B","\u6781\u901F"],l=["4k","2k","super","high","low","normal"],f=!!q3(await sk(CDe,HJ))?.access_token,p=["\u4EE3\u7406",`${a}/src/down/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`],h=["\u539F\u753B",`${a}/src/redirect/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.bin`];f?u.push(...h,...p):u.push(...p,...h);let m={parse:0,url:u,header:Object.assign({Cookie:E7},F3)};return f&&(m.header=void 0),i[3]&&(m.extra={subt:`${a}/src/subt/${i[0]}/${encodeURIComponent(i[1])}*${i[4]}*${i[5]}/.bin`}),c.forEach(g=>{s=l.indexOf(g.resolution),u.push(x[s]),u.push(`${a}/trans/${g.resolution.toLowerCase()}/${i[0]}/${encodeURIComponent(i[1])}*${i[2]}*${i[3]}/.mp4`)}),m}}var j3=He(ew(),1),XMt=He(BMt(),1),S7=He(require("crypto"),1);var kDe,hw={},v7={set(t,e){hw[t]=e,kDe.push(`/tyi/${t}`,e)},get(t){return hw[t]}},MMt=(t,e={})=>{let r=e.method||"GET",n=e.headers||{};return Me({method:r,url:t,headers:n,transformResponse:[i=>i]}).then(i=>({ok:i.status===200,status:i.status,statusText:i.statusText,url:i.config.url,text:()=>Promise.resolve(i.data),json:()=>Promise.resolve(JSON.parse(i.data)),headers:i.headers})).catch(i=>i.response?{ok:!1,status:i.response.status,statusText:i.response.statusText,url:i.config.url,text:()=>Promise.resolve(i.response.data),json:()=>Promise.resolve(JSON.parse(i.response.data)),headers:i.response.headers}:i.request?{ok:!1,status:0,statusText:"No response received",text:()=>Promise.resolve(""),json:()=>Promise.reject(new Error("No response received"))}:Promise.reject(i))},BDe=(0,XMt.default)({storeAsString:!0}),bNn=(t,e)=>t?`${t}/${e}`:e,LMt="video",JJ="cas",ANn=new Set([JJ]),_Nn=new Set(["mp4","m4v","mkv","avi","mov","flv","ts","m2ts","m3u8","mpd","webm","wmv","rmvb","rm","f4v","m4s"]),UMt="02",YJ="8025431004",$Mt="10020",ENn="6.2",ok="https://cloud.189.cn",ck="https://open.e.189.cn",Sc="https://api.cloud.189.cn",KJ="https://upload.cloud.189.cn",FMt="https://m.cloud.189.cn/zhuanti/2020/loginErrorPc/index.html",vNn="web_cloud.189.cn",tf={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",Accept:"application/json;charset=UTF-8","Accept-Encoding":"gzip, deflate, br, zstd"},WJ="CatPawPlay",DDe={"User-Agent":tf["User-Agent"],Accept:"text/plain,application/json;charset=UTF-8,*/*","Accept-Encoding":tf["Accept-Encoding"]},INn=new Set(["UNABLE_TO_VERIFY_LEAF_SIGNATURE","UNABLE_TO_VERIFY_FIRST_CERTIFICATE","SELF_SIGNED_CERT_IN_CHAIN","DEPTH_ZERO_SELF_SIGNED_CERT","CERT_HAS_EXPIRED","ERR_TLS_CERT_ALTNAME_INVALID"]);function SNn(t){let e=new Map;return String(t||"").split(";").map(r=>r.trim()).filter(Boolean).forEach(r=>{let n=r.indexOf("=");if(n<=0)return;let i=r.slice(0,n).trim(),s=r.slice(n+1).trim();i&&e.set(i,s)}),e}function PDe(t,e){let r=SNn(t);return(Array.isArray(e)?e:e?[e]:[]).forEach(i=>{let s=String(i||"").split(";")[0].trim();if(!s)return;let a=s.indexOf("=");if(a<=0)return;let o=s.slice(0,a).trim(),c=s.slice(a+1).trim();o&&r.set(o,c)}),Array.from(r.entries()).map(([i,s])=>`${i}=${s}`).join("; ")}function qMt(){return{clientType:"TELEPC",version:ENn,channelId:vNn,rand:`${Math.floor(Math.random()*1e5)}_${Math.floor(Math.random()*1e10)}`}}function wNn(t){let e=String(t?.code||"").trim().toUpperCase(),r=String(t?.message||"").trim();return INn.has(e)||/unable to verify the first certificate|self[ -]signed certificate|certificate/i.test(r)}async function I7(t,e=""){try{return await Me(t)}catch(r){if(!wNn(r))throw r;return r?.code,r?.message||String(r),Ur(t?.url||"",260),await Se({...t,proxy:!1})}}function CNn(){return new Date().toUTCString()}function TNn(t,e){let r=new URLSearchParams;Object.keys(t||{}).sort().forEach(i=>{let s=t[i];s!=null&&r.append(i,String(s))});let n=S7.default.createCipheriv("aes-128-ecb",Buffer.from(String(e||"").slice(0,16),"utf8"),null);return n.setAutoPadding(!0),Buffer.concat([n.update(r.toString(),"utf8"),n.final()]).toString("hex").toUpperCase()}function RNn(t,e,r,n,i,s=""){let a=new URL(n).pathname,o=`SessionKey=${e}&Operate=${r.toUpperCase()}&RequestURI=${a}&Date=${i}${s?`&params=${s}`:""}`;return S7.default.createHmac("sha1",Buffer.from(String(t||""),"utf8")).update(o,"utf8").digest("hex").toUpperCase()}function jMt(t,e){return S7.default.publicEncrypt({key:t,padding:S7.default.constants.RSA_PKCS1_PADDING},Buffer.from(String(e||""),"utf8")).toString("hex").toUpperCase()}function Fn(t,e){let r=String(t||"").match(new RegExp(`<${e}>([\\s\\S]*?)</${e}>`,"i"));return r?r[1].trim():""}function HMt(t){let e=Number(t||0),r=1024*1024*10;return e>r*2*999?Math.max(Math.ceil(e/1999/r),5)*r:e>r*999?r*2:r}function pu(t){if(typeof t=="string")return t;if(t==null)return"";try{return JSON.stringify(t)}catch{return String(t)}}function du(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let s=r.res_code??r.ResCode??"",a=r.res_message??r.ResMessage??"";if(typeof s=="number"&&s!==0||typeof s=="string"&&s)return`res_code=${s}${a?` ${a}`:""}`.trim();let o=r.code||r.errorCode||"",c=r.message||r.msg||r.errorMsg||r.error||"";if(o&&o!=="SUCCESS"&&o!=="0")return`code=${o}${c?` ${c}`:""}`.trim();if(!o&&c)return String(c)}let n=Fn(e,"code"),i=Fn(e,"message")||Fn(e,"msg");return n&&n!=="SUCCESS"&&n!=="0"?`code=${n}${i?` ${i}`:""}`.trim():""}function NNn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)&&(r.sessionKey||r.sessionSecret||r.accessToken))return r;if(!e||e[0]!=="<")return null;let n=["loginName","sessionKey","sessionSecret","familySessionKey","familySessionSecret","accessToken","refreshToken","isSaveName","keepAlive","getFileDiffSpan","getUserInfoSpan"],i={};return n.forEach(s=>{let a=Fn(e,s);a&&(i[s]=a)}),i.sessionKey&&i.sessionSecret?i:null}function VMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);return r&&typeof r=="object"&&!Array.isArray(r)&&r.data&&typeof r.data=="object"?r.data:null}function GMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e);return r&&typeof r=="object"&&!Array.isArray(r)&&r.file&&typeof r.file=="object"?r.file:null}function QMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=String(r?.fileDownloadUrl||"");return n||Fn(e,"fileDownloadUrl")}function DNn(t){if(t&&typeof t=="object"&&!Array.isArray(t))return t;let e=pu(t).trim();if(!e)return null;try{return BDe.parse(e)}catch{return _l(e)}}function zMt(t,e){let r=String(t||""),n=new RegExp(`<${e}>([\\s\\S]*?)</${e}>`,"ig"),i=[],s;for(;(s=n.exec(r))!==null;){let a=s[1],o=Fn(a,"icon"),c={id:Fn(a,"id"),parentId:Fn(a,"parentId"),name:rf(Fn(a,"name")),size:Number(Fn(a,"size")||0),md5:Fn(a,"md5"),fileCata:Fn(a,"fileCata"),mediaType:Fn(a,"mediaType"),createDate:Fn(a,"createDate"),lastOpTime:Fn(a,"lastOpTime"),icon:o?{smallUrl:rf(Fn(o,"smallUrl")),largeUrl:rf(Fn(o,"largeUrl")),max600:rf(Fn(o,"max600")),mediumUrl:rf(Fn(o,"mediumUrl"))}:void 0};Object.keys(c).forEach(u=>{(c[u]===""||c[u]===void 0)&&delete c[u]}),(c.id!==void 0||c.name)&&i.push(c)}return i}function PNn(t){let e=pu(t).trim(),r=DNn(t)||{},n=r?.fileListAO||r?.data?.fileListAO||{},i=Array.isArray(n?.folderList)?n.folderList:[],s=Array.isArray(n?.fileList)?n.fileList:[];if(i.length===0&&s.length===0&&e.startsWith("<")){let a=Fn(e,"fileList")||e;i=zMt(a,"folder"),s=zMt(a,"file")}return{count:Number(n?.count||Fn(e,"count")||i.length+s.length||0),folderList:i,fileList:s,data:r}}function YMt(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=String(r?.taskId||r?.taskID||"");return n||Fn(e,"taskId")||Fn(e,"taskID")}function ONn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=r?.taskStatus??r?.TaskStatus??"";if(n!==""&&n!==void 0&&n!==null)return Number(n);let i=Fn(e,"taskStatus")||Fn(e,"TaskStatus");return i?Number(i):0}function kNn(t){let e=pu(t).trim(),r=t&&typeof t=="object"&&!Array.isArray(t)?t:_l(e),n=s=>Array.isArray(s)?s.filter(Boolean):s&&typeof s=="object"?[s]:[],i=n(r?.familyInfoResp);if(i.length===0&&(i=n(r?.data?.familyInfoResp)),i.length===0&&e.startsWith("<")&&(i=(String(e).match(/<familyInfoResp>([\s\S]*?)<\/familyInfoResp>/ig)||[]).map(a=>({familyId:Fn(a,"familyId"),remarkName:Fn(a,"remarkName"),useFlag:Fn(a,"useFlag"),userRole:Fn(a,"userRole")})).filter(a=>String(a?.familyId||"")),i.length===0)){let a=Fn(e,"familyId");a&&(i=[{familyId:a,remarkName:Fn(e,"remarkName"),useFlag:Fn(e,"useFlag"),userRole:Fn(e,"userRole")}])}return i.map(s=>({familyId:String(s?.familyId||s?.familyID||""),remarkName:String(s?.remarkName||""),useFlag:Number(s?.useFlag||0),userRole:Number(s?.userRole||0)})).filter(s=>s.familyId)}function ZMt(t){let e=String(t||"").trim().toLowerCase(),r=e.lastIndexOf(".");return r>=0?e.slice(r+1):""}function BNn(t){return ANn.has(ZMt(t))}function _l(t){let e=typeof t=="string"?t.trim():"";if(!e||!/^[\[{]/.test(e))return null;try{return JSON.parse(e)}catch{return null}}function rf(t){return String(t??"").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#39;/gi,"'")}function hm(t){let e=rf(t).trim();return e?/^\/\//.test(e)?`http:${e}`:/^(https?:\/\/)/i.test(e)?e:"":""}function MNn(t){return rf(t).replace(/([?&](?:sig|sk|token|expired)=)[^&<\s]+/ig,"$1***").replace(/(SSON=)[^;]+/ig,"$1***").replace(/(OPENINFO=)[^;]+/ig,"$1***").replace(/(JSESSIONID=)[^;]+/ig,"$1***").replace(/(COOKIE_LOGIN_USER=)[^;]+/ig,"$1***")}function Ur(t,e=220){let r=MNn(String(t??"")).replace(/\s+/g," ").trim();return r.length>e?`${r.slice(0,e)}...`:r}function pw(t){if(!t)return"none";let e=String(t).split(";").map(r=>r.split("=")[0].trim()).filter(Boolean);return`${e.slice(0,5).join(",")}${e.length>5?`,+${e.length-5}`:""}`}function fu(t){try{let e=hm(t);return e?new URL(e).host:""}catch{return""}}function LNn(t){try{let e=hm(t);return e?ZMt(new URL(e).pathname):""}catch{return""}}function KMt(t){return _Nn.has(LNn(t))}function UNn(t){let r=String(t||"").match(/\/(\d+)$/);if(!r)return 0;let n=Number(r[1]);return Number.isFinite(n)?n:0}function $Nn(t){let e=String(t||"").replace(/\s+/g,"").trim();if(!e||e.length<24||e.length%4!==0||/[^A-Za-z0-9+/=]/.test(e))return null;try{let r=Buffer.from(e,"base64").toString("utf8").trim(),n=_l(r);return!n||typeof n!="object"||Array.isArray(n)||!n.md5&&!n.sliceMd5&&!n.create_time?null:{raw:r,data:n}}catch{return null}}function ODe(t){return!t||typeof t!="object"?{}:{name:t.name||"",size:t.size||0,md5:t.md5||"",sliceMd5:t.sliceMd5||"",create_time:t.create_time||""}}function WMt(t){let e=String(t??"");try{return decodeURIComponent(e.replace(/\+/g,"%20"))}catch{return e}}function FNn(t){let e=String(t??"");try{return decodeURIComponent(e)}catch{return e}}function qNn(t,e=""){let r=String(t||"").trim(),i=FNn(r)||r,s={shareCode:"",accessCode:String(e||"").trim()},a=i.match(/https?:\/\/cloud\.189\.cn\/web\/share\?code=([^&#\s\uFF08(]+)/i),o=i.match(/https?:\/\/cloud\.189\.cn\/t\/([^?&#\s\uFF08(]+)/i);if(a?.[1]?s.shareCode=a[1]:o?.[1]?s.shareCode=o[1]:/^https?:\/\//i.test(i)||(s.shareCode=i.split(/[\s\uFF08(]/)[0]),!s.accessCode){let c=i.match(/(?:访问码|提取码|密码)\s*[：:]\s*([a-zA-Z0-9]+)/);s.accessCode=c?.[1]||""}return s}function eLt(t){let e=String(t||"").trim();if(!e)return null;let r=_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let i={};return Object.keys(r).forEach(s=>{let a=r[s];if(a==null)return;let o=String(s).trim(),c=String(a).trim();o&&c&&(i[o]=c)}),Object.keys(i).length>0?i:null}let n={};return e.split(/[&;]/).forEach(i=>{let[s,...a]=i.split("=");if(!s||a.length===0)return;let o=WMt(s.trim()),c=WMt(a.join("=").trim());o&&c&&(n[o]=c)}),Object.keys(n).length>0?n:null}function jNn(t,e){let r=hm(e);r&&!t.includes(r)&&t.push(r)}function uk(t,e=[],r=0){if(!t||r>4)return e;if(typeof t=="string")return jNn(e,t),e;if(Array.isArray(t))return t.forEach(s=>uk(s,e,r+1)),e;if(typeof t!="object")return e;let n=["downloadUrl","downloadURL","fileDownloadUrl","fileDownloadURL","contentUrl","contentURL","redirectUrl","redirectURL","sourceUrl","sourceURL","location","url"];for(let s of n)s in t&&uk(t[s],e,r+1);if(e.length>0)return e;let i=["data","result","normal","file","download","downloadInfo"];for(let s of i)s in t&&uk(t[s],e,r+1);return e}function JMt(t){let e=String(t||"").trim();if(!e)return null;let r=e.indexOf("|"),n=r>=0?e.slice(0,r).trim():e,i=r>=0?e.slice(r+1).trim():"",s=hm(n);if(s){let c=eLt(i);return c?{url:s,header:c}:{url:s}}let a=rf(e).match(/((?:https?:)?\/\/[^<\s]+)/i);if(!a)return null;let o=hm(a[1]);return o?{url:o}:null}function fw(t){let e=String(t||"").replace(/^\uFEFF/,"").trim();if(!e||/^<!doctype html/i.test(e)||/^<html/i.test(e))return null;let r=_l(e);if(r&&typeof r=="object"&&!Array.isArray(r)){let n=hm(r.url);if(n){let i=eLt(r.header||r.headers);return i?{url:n,header:i}:{url:n}}}for(let n of e.split(/\r?\n/)){let i=n.trim();if(!i||i.startsWith("#"))continue;let s=JMt(i);if(s)return s}return JMt(e)}var MDe=class{publicKey=null;setPublicKey(e){this.publicKey=e}encrypt(e){let r=Buffer.from(e,"utf8");return S7.default.publicEncrypt({key:this.publicKey,padding:S7.default.constants.RSA_PKCS1_PADDING},r).toString("base64")}},mw=async t=>{kDe=t.server.db,hw=await kDe.getObjectDefault("/tyi",{}),hw?.cloud_account,hw?.cloud_password,pw(hw?.cloud_cookie)},LDe=class{constructor(){this.regex=/https?:\/\/cloud\.189\.cn\/web\/share\?code=([^&]+)/,this.config={clientId:"538135150693412",model:"KB2000",version:"9.0.6",pubKey:"MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCZLyV4gHNDUGJMZoOcYauxmNEsKrc0TlLeBEVVIIQNzG4WqjimceOj5R9ETwDeeSN3yejAKLGHgx83lyy2wBjvnbfm/nLObyWwQD/09CmpZdxoFYCH6rdDjRpwZOZ2nXSZpgkZXoOBkfNXNxnN74aXtho2dqBynTw3NFTWyQl8BQIDAQAB"},this.headers={"User-Agent":`Mozilla/5.0 (Linux; U; Android 11; ${this.config.model} Build/RP1A.201005.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/74.0.3729.136 Mobile Safari/537.36 Ecloud/${this.config.version} Android/30 clientId/${this.config.clientId} clientModel/${this.config.model} clientChannelId/qq proVersion/1.0.6`,Referer:"https://m.cloud.189.cn/zhuanti/2016/sign/index.jsp?albumBackupOpened=1","Accept-Encoding":"gzip, deflate"},this.api="https://cloud.189.cn/api",this.shareCode="",this.accessCode="",this.shareId="",this.shareMode="",this.isFolder="",this.index=0,this.shareFileCache=new Map,this.lastShareTextResolveReason="",this.pcLoginState=null,this.pcRestoreFolderId="",this.pcFamilyRestoreFolderId="",this.pcFamilyId=""}setShareTextResolveReason(e=""){this.lastShareTextResolveReason=String(e||"")}getShareTextResolveReason(){return this.lastShareTextResolveReason||""}getShareFileCacheKey(e,r){return`${r||""}:${e||""}`}cacheShareFileItem(e,r,n,i={}){!e||!r||!n||typeof n!="object"||this.shareFileCache.set(this.getShareFileCacheKey(e,r),{...n,...i})}getCachedShareFileItem(e,r){return this.shareFileCache.get(this.getShareFileCacheKey(e,r))||null}async init(){this.account&&console.log("\u5929\u7FFC\u8D26\u53F7\u83B7\u53D6\u6210\u529F\uFF1A"+this.account),this.password&&console.log("\u5929\u7FFC\u5BC6\u7801\u83B7\u53D6\u6210\u529F\uFF1A"+this.password),this.cookie?console.log("\u5929\u7FFCcookie\u83B7\u53D6\u6210\u529F"+this.cookie):v7.set("cloud_cookie",await this.login(this.account,this.password))}get account(){return v7.get("cloud_account")}get password(){return v7.get("cloud_password")}get cookie(){return v7.get("cloud_cookie")}async login(e,r){try{let n=await Me.post("https://open.e.189.cn/api/logbox/config/encryptConf.do?appId=cloud"),i=n.data.data.pubKey;n=await Me.get("https://cloud.189.cn/api/portal/loginUrl.action?redirectURL=https://cloud.189.cn/web/redirect.html?returnURL=/main.action");let s=n.request.path.match(/reqId=(\w+)/)[1],o={"Content-Type":"application/x-www-form-urlencoded","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:74.0) Gecko/20100101 Firefox/76.0",Referer:"https://open.e.189.cn/",Lt:n.request.path.match(/lt=(\w+)/)[1],Reqid:s},c={version:"2.0",appKey:"cloud"};n=await Me.post("https://open.e.189.cn/api/logbox/oauth2/appConf.do",j3.default.stringify(c),{headers:o});let u=n.data.data.returnUrl,x=n.data.data.paramId,l=`-----BEGIN PUBLIC KEY-----
 ${i}
 -----END PUBLIC KEY-----`,d=new MDe;d.setPublicKey(l);let f=Buffer.from(d.encrypt(e),"base64").toString("hex"),p=Buffer.from(d.encrypt(r),"base64").toString("hex");if(c={appKey:"cloud",version:"2.0",accountType:"01",mailSuffix:"@189.cn",validateCode:"",returnUrl:u,paramId:x,captchaToken:"",dynamicCheck:"FALSE",clientType:"1",cb_SaveName:"0",isOauth2:!1,userName:`{NRP}${f}`,password:`{NRP}${p}`},n=await Me.post("https://open.e.189.cn/api/logbox/oauth2/loginSubmit.do",j3.default.stringify(c),{headers:o,validateStatus:null}),n.data.toUrl){let h=n.headers["set-cookie"].map(m=>m.split(";")[0]).join(";");n=await Me.get(n.data.toUrl,{headers:{...this.headers,Cookie:h},maxRedirects:0,validateStatus:null}),h+="; "+n.headers["set-cookie"].map(m=>m.split(";")[0]).join(";"),v7.set("cloud_cookie",h)}else console.error("Error during login:",n.data)}catch(n){console.error("Error during login:",n)}}async getShareID(e,r,n){let i=n||this,s=qNn(e,r);i.shareCode=s.shareCode,i.accessCode=s.accessCode}async getShareData(e,r){let n={},i={},s=await this.getShareInfo(e,r,n);if(s){let c=await this.getShareList(s,"",n);c&&Array.isArray(c)?await Promise.all(c.map(async u=>{let x=u.path||u.name;x in i||(i[x]=[]);let l=await this.getShareFile(u.id,n);l&&l.length>0&&i[x].push(...l)})):i.root=await this.getShareFile(s,n)}for(let c in i)i[c].length===0&&delete i[c];s&&Object.keys(i).length===0&&(i.root=await this.getShareFile(s,n),i.root&&Array.isArray(i.root)&&(i.root=i.root.filter(c=>c&&Object.keys(c).length>0))),Object.keys(i).forEach(c=>{i[c]=i[c].map(u=>({vod_id:[u.fileId,u.shareId,u.fileKind||LMt,u.shareMode||"",u.accessCode||""].join("*"),vod_name:u.name,vod_size:u.size}))});let a=Object.values(i).reduce((c,u)=>c+(Array.isArray(u)?u.length:0),0),o=Object.values(i).reduce((c,u)=>c+(Array.isArray(u)?u.filter(x=>String(x?.vod_id||"").includes(`*${JJ}*`)).length:0),0);return n.shareId,n.shareMode,Object.keys(i).length,i}async getShareInfo(e,r,n){let i=n||this,s=String(e||"");if(s.startsWith("http")?await this.getShareID(s,r,n):i.shareCode=s,!i.shareCode)return null;try{if(i.accessCode){let a=await Me.get(`${this.api}/open/share/checkAccessCode.action?shareCode=${i.shareCode}&accessCode=${i.accessCode}`,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",accept:"application/json;charset=UTF-8","accept-encoding":"gzip, deflate, br, zstd","accept-language":"zh-CN,zh;q=0.9"}});a.status===200&&(i.shareId=a.data.shareId);let o=await Me.get(`${this.api}/open/share/getShareInfoByCodeV2.action?key=noCache&shareCode=${i.shareCode}`,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",accept:"application/json;charset=UTF-8","accept-encoding":"gzip, deflate, br, zstd","accept-language":"zh-CN,zh;q=0.9"}}),c=o.data.fileId;return i.shareMode=o.data.shareMode,i.isFolder=o.data.isFolder,c}else{let a=await Me.get(`${this.api}/open/share/getShareInfoByCodeV2.action?key=noCache&shareCode=${i.shareCode}`,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",accept:"application/json;charset=UTF-8","accept-encoding":"gzip, deflate, br, zstd","accept-language":"zh-CN,zh;q=0.9"}}),o=a.data.fileId;return i.shareId=a.data.shareId,i.shareMode=a.data.shareMode,i.isFolder=a.data.isFolder,o}}catch(a){let o=a?.response?.status,c=a?.response?.data?.res_code||a?.code||"UnknownCode",u=a?.response?.data?.res_message||a?.message||"unknown error";return console.warn(o===400&&(c==="ShareAuditNotPass"||c==="ShareInfoNotFound")?`[Cloud ShareInfo] ${i.shareCode} unavailable: ${c}`:`[Cloud ShareInfo] ${i.shareCode} failed: ${o||"N/A"} ${c} ${u}`),null}}async getShareList(e,r="",n){let i=n||this;if(!e)return null;try{let s=[],a={};a["User-Agent"]="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",a.Accept="application/json;charset=UTF-8",a["Accept-Encoding"]="gzip, deflate, br, zstd";let o={method:"GET",headers:a},c=await MMt(`${this.api}/open/share/listShareDir.action?key=noCache&pageNum=1&pageSize=9999&fileId=${e}&shareDirFileId=${e}&isFolder=${i.isFolder}&shareId=${i.shareId}&shareMode=${i.shareMode}&iconOption=5&orderBy=lastOpTime&descending=true&accessCode=${i.accessCode}&noCache=${Math.random()}`,o),l=BDe.parse(await c.text())?.fileListAO?.folderList;if(!l)return null;if(l&&l.length>0){let d=l.map(p=>({name:p.name,id:p.id,type:"folder",path:bNn(r,p.name)}));s.push(...d);let f=await Promise.all(d.map(async p=>this.getShareList(p.id,p.path,n)));return f=f.filter(p=>p!=null),[...s,...f.flat()]}}catch(s){return console.warn(`[Cloud ShareList] ${e} failed: ${s?.message||s}`),null}}async getShareFile(e,r){let n=r||this;if(!e)return null;try{let i={method:"GET",headers:tf},s=await MMt(`${this.api}/open/share/listShareDir.action?key=noCache&pageNum=1&pageSize=9999&fileId=${e}&shareDirFileId=${e}&isFolder=${n.isFolder}&shareId=${n.shareId}&shareMode=${n.shareMode}&iconOption=5&orderBy=lastOpTime&descending=true&accessCode=${n.accessCode}&noCache=${Math.random()}`,i),a=BDe.parse(await s.text()),o=[],c=a?.fileListAO,u=c?.fileList;if(!Array.isArray(u)||u.length===0)return null;let x=u.map(f=>f.name),l=u.map(f=>f.id),d=Number(c?.fileListSize??u.length);if((!Number.isFinite(d)||d<0)&&(d=u.length),d=Math.min(d,u.length),d>=0)for(let f=0;f<d;f++){let p=u[f],h=p.mediaType===3?LMt:BNn(p.name)?JJ:"";h&&(this.cacheShareFileItem(l[f],n.shareId,p,{shareMode:n.shareMode,accessCode:n.accessCode,fileKind:h}),o.push({name:x[f],fileId:l[f],shareId:n.shareId,size:p.size,fileKind:h,shareMode:n.shareMode,accessCode:n.accessCode}))}if(o.length>0){let f=o.filter(p=>p.fileKind===JJ).length;n.shareId,n.shareMode,o.length,o.length-f,o.slice(0,3).map(p=>p.name)}return o}catch(i){return console.warn(`[Cloud ShareFile] ${e} failed: ${i?.message||i}`),null}}async fetchShareTextFileFromUrl(e,r={}){let n=hm(e);if(!n)return"";Ur(n,260),pw(r?.Cookie||r?.cookie);try{let i=await Me.get(n,{headers:{...DDe,...r&&typeof r=="object"?r:{}},responseType:"text",transformResponse:[a=>a],maxRedirects:5,validateStatus:()=>!0}),s=typeof i.data=="string"?i.data:"";return i.status<200||i.status>=300?(Ur(n,260),i.status,i.headers?.["content-type"],Ur(s),""):(Ur(n,260),i.status,i.headers?.["content-type"],s.length,Ur(s),s)}catch(i){return Ur(n,260),i?.message||String(i),""}}buildShareTextApiCandidates(e,r,n="",i=""){let s=a=>{let o=new URLSearchParams({shareId:String(r||""),fileId:String(e||""),key:"noCache",dt:"1",noCache:String(Math.random())});return n&&o.set("shareMode",String(n)),i&&o.set("accessCode",String(i)),`${this.api}${a}?${o.toString()}`};return[s("/portal/getShareFileUrl.action"),s("/portal/getFileDownloadUrl.action"),s("/open/share/getFileDownloadUrl.action"),s("/open/share/getShareFileDownloadUrl.action"),s("/open/file/getFileDownloadUrl.action")]}async tryResolveShareTextPlayableFromApi(e,r={}){let n=e;try{n=new URL(e).pathname}catch{}Ur(e,260),pw(r?.Cookie||r?.cookie);try{let i=await Me.get(e,{headers:{...DDe,...r&&typeof r=="object"?r:{}},responseType:"text",transformResponse:[x=>x],maxRedirects:0,validateStatus:()=>!0}),s=i.status===400||i.status===401||i.status===403;if(i.status>=300&&i.status<400&&i.headers?.location){i.status,Ur(i.headers.location,260);let x=await this.fetchShareTextFileFromUrl(i.headers.location,r),l=fw(x);return l?.url,fu(l?.url),l?.header,{playable:l,authError:!1}}if(i.status<200||i.status>=300)return i.status,i.headers?.["content-type"],Ur(i.data),{playable:null,authError:s};let a=typeof i.data=="string"?i.data:"",o=String(i.headers?.["content-type"]||"");if(i.status,Ur(a),/json/i.test(o)){let x=_l(a),l=uk(x);l.length,l.slice(0,3).map(d=>Ur(d,260));for(let d of l){let f=await this.fetchShareTextFileFromUrl(d,r),p=fw(f);if(p)return Ur(d,260),fu(p.url),p.header,{playable:p,authError:!1}}return{playable:null,authError:s}}let c=a.trim();if(/^[^\r\n]+$/.test(c)&&hm(c)){Ur(c,260);let x=await this.fetchShareTextFileFromUrl(c,r),l=fw(x);return l?.url,fu(l?.url),l?.header,{playable:l,authError:!1}}let u=fw(a);return u?.url,fu(u?.url),u?.header,{playable:u,authError:!1}}catch(i){return i?.message||String(i),{playable:null,authError:!1}}}async probeShareTextCandidateUrl(e,r={}){let n=hm(e);if(!n)return{type:"invalid"};Ur(n,260),fu(n),Object.keys(r||{}).join(",");try{let i=await Me.get(n,{headers:{...DDe,Range:"bytes=0-511",...r&&typeof r=="object"?r:{}},responseType:"arraybuffer",maxRedirects:5,timeout:15e3,validateStatus:()=>!0}),a=(Buffer.isBuffer(i.data)?i.data:Buffer.from(i.data||"")).toString("utf8").replace(/^\uFEFF/,""),o=hm(i?.request?.res?.responseUrl||i?.config?.url||n)||n,c=String(i.headers?.["content-type"]||""),u=String(i.headers?.["content-range"]||""),x=Number(i.headers?.["content-length"]||0),l=UNn(u)||(Number.isFinite(x)?x:0);Ur(n,260),Ur(o,260),i.status,Ur(a);let d=$Nn(a);if(d)return Ur(n,260),Ur(o,260),ODe(d.data),Ur(d.raw),{type:"cas_metadata",metadata:d.data};let f=fw(a);return f?.url&&f.url!==n?(Ur(n,260),Ur(f.url,260),fu(f.url),f.header,{type:"nested_playable",playable:f}):/^video\//i.test(c)||/^audio\//i.test(c)||/application\/(?:vnd\.apple\.mpegurl|x-mpegurl|dash\+xml)/i.test(c)||KMt(o)||(i.status===200||i.status===206)&&l>1024*1024?(Ur(n,260),Ur(o,260),fu(o),{type:"playable"}):(Ur(n,260),Ur(o,260),i.status,{type:"unknown"})}catch(i){return Ur(n,260),i?.message||String(i),{type:"error"}}}async confirmShareTextPlayableCandidate(e,r={},n={},i=0){if(!e?.url)return null;let s=e.header&&typeof e.header=="object"?e.header:null,a={...r&&typeof r=="object"?r:{},...s||{}},o={...n,depth:i,url:Ur(e.url,260),host:fu(e.url),headerKeys:Object.keys(s||{}).join(",")||"-"};if(KMt(e.url))return{...o},e;if(i>=2)return null;let c=await this.probeShareTextCandidateUrl(e.url,a);if(c.type==="playable")return{...o},e;if(c.type==="nested_playable"&&c.playable?.url)return{...o,nestedUrl:Ur(c.playable.url,260),nestedHost:fu(c.playable.url)},await this.confirmShareTextPlayableCandidate(c.playable,r,n,i+1);if(c.type==="cas_metadata"){try{let l=await this.getCasPlayableByRestoringToCloudDrive(c.metadata);if(l?.url)return{...o,restoredHost:fu(l.url)},l}catch(l){let f=`CAS\u79D2\u4F20\u6062\u590D\u5931\u8D25${c.metadata?.name?` (${c.metadata.name})`:""}: ${l?.message||l}`;return this.setShareTextResolveReason(f),{...o,metadata:ODe(c.metadata)},null}let x=`\u5F53\u524D\u5206\u4EAB\u8FD4\u56DE\u7684\u662FCAS\u79D2\u4F20\u5143\u6570\u636E\uFF0C\u4E0D\u662F\u771F\u5B9E\u89C6\u9891\u5730\u5740${c.metadata?.name?` (${c.metadata.name})`:""}`;return this.setShareTextResolveReason(x),{...o,metadata:ODe(c.metadata)},null}return{...o,probeType:c.type},null}async initCloudPcLoginParam(){let e=this.cookie||"",r=Me.create({headers:{"User-Agent":tf["User-Agent"],"Accept-Encoding":tf["Accept-Encoding"],Referer:ok,...e?{Cookie:e}:{}},maxRedirects:5,validateStatus:()=>!0}),n=await I7({method:"GET",url:`${ok}/api/portal/unifyLoginForPC.action`,params:{appId:YJ,clientType:$Mt,returnURL:FMt,timeStamp:Date.now()},headers:r.defaults.headers,maxRedirects:5,validateStatus:()=>!0,responseType:"text",transformResponse:[l=>l]},"pc-unify-login"),i=typeof n.data=="string"?n.data:"",s=l=>{let d=i.match(l);return d?d[1]:""},a={cookie:PDe(e,n.headers?.["set-cookie"]),captchaToken:s(/'captchaToken' value='(.+?)'/),lt:s(/lt = "(.+?)"/),paramId:s(/paramId = "(.+?)"/),reqId:s(/reqId = "(.+?)"/)};if(!a.lt||!a.paramId||!a.reqId)throw new Error("189PC\u767B\u5F55\u53C2\u6570\u521D\u59CB\u5316\u5931\u8D25");let o=await I7({method:"POST",url:`${ck}/api/logbox/config/encryptConf.do`,data:j3.default.stringify({appId:YJ}),headers:{"Content-Type":"application/x-www-form-urlencoded","User-Agent":tf["User-Agent"],Referer:ok},validateStatus:()=>!0},"pc-encrypt-conf"),c=o?.data?.data?.pubKey||"",u=o?.data?.data?.pre||"{RSA}";if(!c)throw new Error("189PC\u83B7\u53D6RSA\u516C\u94A5\u5931\u8D25");let x=`-----BEGIN PUBLIC KEY-----
 ${c}
@@ -833,7 +834,7 @@ async function panLoginFetch(t,e,r,n){let i="";for(let o=0;o<e.length;o++){let c
 async function panLoginBaiduProbe(t,e){let h={Cookie:e,"User-Agent":PAN_UAB,Origin:"https://pan.baidu.com",Referer:"https://pan.baidu.com/",Accept:"application/json, text/plain, */*"};let p1=panLoginUid(t,e,"https://mbd.baidu.com/userx/v1/info/get?appname=baiduboxapp&fields=%5B%22bg_image%22%2C%22member%22%2C%22uid%22%2C%22avatar%22%2C%22avatar_member%22%5D&client&clientfrom&lang=zh-cn&tpl&ttt",PAN_UAB).catch(function(u){return null});let p2=panLoginFetch(t,["https://pan.baidu.com/api/loginStatus?clienttype=1&web=1&channel=web&version=0"],h,function(t2){let li=(t2&&t2.login_info)||{};if(li.bdstoken)return{state:"ok",message:"\u5DF2\u767B\u5F55\uFF08bdstoken \u6709\u6548\uFF09"};return{note:"errno="+(t2.errno===undefined?"\u65E0":t2.errno)+(t2.errmsg?" "+t2.errmsg:"")}}).catch(function(u){return{state:"unknown",message:String(u&&u.message||u)}});let p3=panLoginFetch(t,["https://pan.baidu.com/api/quota?checkfree=1&checkexpire=1&app_id=250528&web=1"],h,function(t2){if(Number(t2.errno||0)===0&&typeof t2.total!=="undefined")return{state:"ok",message:"\u5DF2\u767B\u5F55"};if(Number(t2.errno)===-6||Number(t2.errno)===2)return{state:"bad",message:"Cookie \u5DF2\u5931\u6548\uFF08errno "+t2.errno+"\uFF09"};return{note:"errno="+(t2.errno===undefined?"\u65E0":t2.errno)+(t2.errmsg?" "+t2.errmsg:"")}}).catch(function(u){return{state:"unknown",message:String(u&&u.message||u)}});return new Promise(function(resolve){let done=!1,notes=[],to=null;function fin(x){if(done)return;done=!0;if(to)clearTimeout(to);resolve(x)}to=setTimeout(function(){fin({state:"unknown",message:notes.filter(Boolean).join(" | ")||"\u65E0\u54CD\u5E94",http:0,api:"pan.baidu.com"})},6500);[p1,p2,p3].forEach(function(p){p.then(function(x){if(!x)return;notes.push(x&&x.message||"");if(done)return;if(x.state==="ok"||x.state==="bad")fin(x)}).catch(function(){})})})}
 function panLoginRaceProbe(t,racers,ms){ms=ms||6500;return new Promise(function(fin){let notes=[],done=!1,st=setTimeout(function(){if(!done){done=!0;fin({state:"unknown",message:notes.length?"\u63A5\u53E3\u65E0\u5B9A\u8BBA\uFF1A"+notes.join("\uFF1B"):"\u68C0\u6D4B\u8D85\u65F6\uFF0C\u65E0\u5B9A\u8BBA",http:0,notes:notes})}},ms);racers.forEach(function(rc,i2){rc.run().then(function(r2){notes.push((rc.tag||"api"+(i2+1))+":"+(r2&&r2.message||""));if(done)return;if(r2&&(r2.state==="ok"||r2.state==="bad")){done=!0;clearTimeout(st);fin(r2)}}).catch(function(){notes.push((rc.tag||"api"+(i2+1))+":err")})})})}async function panLoginProbe(t,e,ck,hasCk){if(e==="bili"){let nb=t&&t.db?t.db:null;let cb=String(ck||"").trim();if(!cb&&!hasCk){try{let ob=await nb.getObjectDefault("/bili",{});cb=String((ob&&ob.cookie)||"").trim()}catch(eb){}}if(!cb)return{ok:null,key:e,state:"empty",message:"未入库 Cookie"};try{let rb=await Se.get("https://api.bilibili.com/x/web-interface/nav?build=0&mobi_app=web",{headers:{"User-Agent":_bili_UA,Referer:"https://www.bilibili.com/",Cookie:cb},timeout:10e3,validateStatus:()=>!0});let db=rb&&rb.data&&rb.data.data||{};if(db.isLogin)return{ok:!0,key:e,state:"ok",http:rb.status||200,message:"已登录 "+(db.uname||"")};return{ok:!1,key:e,state:"bad",http:rb.status||200,message:"Cookie 已失效"}}catch(eb){return{ok:null,key:e,state:"warn",message:"检查异常："+(eb&&eb.message||eb)}}}if(e!=="baidu"&&e!=="quark"&&e!=="uc"&&e!=="uc-tv"&&e!=="115"&&e!=="ali")return{ok:null,key:e,state:"unsupported",message:"\u8BE5\u7F51\u76D8\u6682\u4E0D\u652F\u6301\u68C0\u67E5"};let r=panLoginHttp();if(!r)return{ok:null,key:e,state:"error",message:"\u5185\u90E8\u8BF7\u6C42\u7EC4\u4EF6\u4E0D\u53EF\u7528"};let n=t&&t.db?t.db:null;let i=String(ck||"").trim();if(!i&&!hasCk)i=await panLoginCookie(n,e);if(!i)return{ok:null,key:e,state:"empty",message:"\u672A\u5165\u5E93 Cookie"};let o;if(e==="baidu")o=await panLoginBaiduProbe(r,i);else if(e==="quark"){let rr0=Date.now();let qph={Cookie:i,"User-Agent":PAN_UAK,Referer:"https://pan.quark.cn/",Accept:"application/json, text/plain, */*"};let mq=panLoginMember(r,"https://drive-pc.quark.cn/1/clouddrive/member?pr=ucpro&fr=pc&sys=win32&fetch_subscribe=true&fetch_identity=true&_ch=home&ve=3.8.1",qph).catch(function(){return ""});let qp=function(t){let c=Number(t.code);if(c===0&&t.data&&Array.isArray(t.data.list)){if(t.data.list.length)return{state:"ok",message:"\u5DF2\u767B\u5F55"};return{state:"unknown",message:"\u6587\u4EF6\u5217\u8868\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u786E\u8BA4"}}if(c===31001||c===401)return{state:"bad",message:"Cookie \u5DF2\u5931\u6548\uFF08code "+c+"\uFF09"};if(c===0)return{state:"bad",message:"Cookie \u65E0\u6548\uFF08\u6587\u4EF6\u5217\u8868\u4E0D\u53EF\u8BFB\uFF09"};return{note:"code "+(t.code===undefined?"\u65E0":t.code)+(t.message?" "+t.message:"")}};o=await panLoginRaceProbe(r,[{tag:"pc",run:function(){return panLoginFetch(r,["https://drive-pc.quark.cn/1/clouddrive/file/sort?pr=ucpro&fr=pc&uc_param_str=&pdir_fid=0&_page=1&_size=1&_fetch_total=1&_fetch_sub_dirs=0&_sort=file_type%3Aasc%2Cupdated_at%3Adesc"],qph,qp)}},{tag:"web",run:function(){return panLoginFetch(r,["https://drive.quark.cn/1/clouddrive/file/sort?pr=ucpro&fr=pc&pdir_fid=0&_page=1&_size=1&_fetch_total=1&_fetch_sub_dirs=0&_sort=file_type%3Aasc%2Cupdated_at%3Adesc"],qph,qp)}}]);if(o.state==="ok"){try{let mt=await Promise.race([mq,new Promise(function(x9){setTimeout(function(){x9("")},Math.max(0,500-(Date.now()-rr0)))})]);if(mt)o.message="\u5DF2\u767B\u5F55 "+mt}catch(e9){}}}else if(e==="115"){let h1={Cookie:i,"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 115Browser/36.0.0 Chromium/125.0",Referer:"https://webapi.115.com/bridge_2.0.html?namespace=Core.DataAccess&api=UDataAPI&_t=v5",Origin:"https://115.com","X-Requested-With":"XMLHttpRequest"};o=await panLoginRaceProbe(r,[{tag:"files",run:function(){return panLoginFetch(r,["https://webapi.115.com/files?aid=1&cid=0&o=user_ptime&asc=0&offset=0&show_dir=1&limit=1&code=&scid=&snap=0&natsort=1&record_open_time=1&source=&format=json"],h1,function(t){if(t&&Array.isArray(t.data))return{state:"ok",message:"\u5DF2\u767B\u5F55"};if(t&&(t.state===!1||Number(t.errno||0)>0))return{state:"bad",message:"Cookie \u5DF2\u5931\u6548\uFF08errno "+(t.errno===undefined?"\u65E0":t.errno)+"\uFF09"};return{note:"state="+(t&&t.state===undefined?"\u65E0":t&&t.state)}})}},{tag:"offline",run:function(){return panLoginFetch(r,["https://115.com/web/lixian/?ct=lixian&ac=task_lists"],h1,function(t){if(t&&t.state===!0)return{state:"ok",message:"\u5DF2\u767B\u5F55\uFF08\u79BB\u7EBF\u53EF\u7528\uFF09"};if(t&&t.state===!1)return{state:"bad",message:"Cookie \u5DF2\u5931\u6548\uFF08\u79BB\u7EBF\u63A5\u53E3\u62D2\u7EDD\uFF09"};return{note:"state="+(t&&t.state===undefined?"\u65E0":t&&t.state)}})}}])}else if(e==="ali"){o=await panLoginRaceProbe(r,[{tag:"refresh",run:function(){return r.post("https://auth.aliyundrive.com/v2/account/token",{refresh_token:i,grant_type:"refresh_token"},{headers:{Referer:"https://www.aliyundrive.com/"},timeout:6e3,validateStatus:function(){return !0}}).then(function(a){let d=(a&&a.data)||{};if(a.status===200&&d.access_token){try{if(t&&t.db&&d.refresh_token&&String(d.refresh_token)!==String(i)){t.db.push("/ali/token",String(d.refresh_token)).catch(function(){})}}catch(e8){}return{state:"ok",message:"\u5DF2\u767B\u5F55"}}let er=String(d.error||"").toLowerCase();if(er.indexOf("invalid_grant")>=0||er.indexOf("expired")>=0)return{state:"bad",message:"Token \u5DF2\u5931\u6548\uFF08"+er+"\uFF09"};return{note:"HTTP "+((a&&a.status)||0)+(er?" "+er:"")}}).catch(function(u){return{state:"unknown",message:String(u&&u.message||u)}})}}])}else{let rr0=Date.now();let uph={Cookie:i,"User-Agent":PAN_UAU,Referer:"https://drive.uc.cn/",Accept:"application/json, text/plain, */*"};let mu=panLoginMember(r,"https://pc-api.uc.cn/1/clouddrive/member?pr=UCBrowser&fr=pc&sys=win32&fetch_subscribe=true&_ch=home&ve=1.8.8",uph).catch(function(){return ""});let up=function(t){let c=Number(t.code);if(c===0&&t.data&&Array.isArray(t.data.list)){if(t.data.list.length)return{state:"ok",message:"\u5DF2\u767B\u5F55"};return{state:"unknown",message:"\u6587\u4EF6\u5217\u8868\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u786E\u8BA4"}}if(c===401||c===31001)return{state:"bad",message:"Cookie \u5DF2\u5931\u6548\uFF08code "+c+"\uFF09"};if(c===0)return{state:"bad",message:"Cookie \u65E0\u6548\uFF08\u6587\u4EF6\u5217\u8868\u4E0D\u53EF\u8BFB\uFF09"};return{note:"code "+(t.code===undefined?"\u65E0":t.code)+(t.message?" "+t.message:"")}};o=await panLoginRaceProbe(r,[{tag:"pc",run:function(){return panLoginFetch(r,["https://pc-api.uc.cn/1/clouddrive/file/sort?pr=UCBrowser&fr=pc&pdir_fid=0&_page=1&_size=1&_fetch_total=1&_fetch_sub_dirs=0&_sort=file_type%3Aasc%2Cfile_name%3Aasc"],uph,up)}},{tag:"web",run:function(){return panLoginFetch(r,["https://drive.uc.cn/1/clouddrive/file/sort?pr=UCBrowser&fr=pc&pdir_fid=0&_page=1&_size=1&_fetch_total=1&_fetch_sub_dirs=0&_sort=file_type%3Aasc%2Cfile_name%3Aasc"],uph,up)}}]);if(o.state==="ok"){try{let mt=await Promise.race([mu,new Promise(function(x9){setTimeout(function(){x9("")},Math.max(0,500-(Date.now()-rr0)))})]);if(mt)o.message="\u5DF2\u767B\u5F55 "+mt}catch(e9){}}}let c=o.state==="ok"?!0:(o.state==="bad"?!1:null);let a=o.state==="ok"?(o.message||"\u5DF2\u767B\u5F55"):(o.state==="bad"?o.message:("\u65E0\u6CD5\u5224\u5B9A\uFF1A"+o.message+"\uFF08HTTP "+o.http+"\uFF09"));return{ok:c,key:e,state:o.state,http:o.http,api:o.api,message:a}}
 async function iOe(t){t.get("/setting",async(e,r)=>{r.header("Cache-Control","no-store");let n=await nOe(e.server),i=await panSettingsLoad(e.server);r.send({code:0,data:{...i,...n}})}),t.put("/setting",async(e,r)=>{let n=e.body||{};if(typeof n.simplifyEpisodeNames!="boolean")return r.code(400).send({code:1,message:"\u5267\u96C6\u540D\u79F0\u7B80\u5316\u5F00\u5173\u5FC5\u987B\u4E3A\u5E03\u5C14\u503C"});let i;try{i=panNormalizeSettings(n)}catch(s){return r.code(400).send({code:1,message:s.message})}if(n.clearPanCache===!0){panClearCaches(),panLog("cache","\u5DF2\u6E05\u7A7A\u64AD\u653E\u7F13\u5B58",!0),await panSettingsLoad(e.server);return r.send({code:0,data:{...(globalThis.PanCfg||{}),simplifyEpisodeNames:n.simplifyEpisodeNames,cleared:!0}})}let a={simplifyEpisodeNames:n.simplifyEpisodeNames,...i};await Lkn(e.server,a),await panSettingsLoad(e.server);r.send({code:0,data:{...(globalThis.PanCfg||{}),simplifyEpisodeNames:a.simplifyEpisodeNames}})}),t.get("/list",async(e,r)=>{r.send({code:0,data:await L7(e.server)})}),t.put("/list",{bodyLimit:2*1024*1024},async(e,r)=>{await Bkn(e.server,e.body.list),r.send({code:0})}),t.delete("/list",async(e,r)=>{await Mkn(e.server),r.send({code:0})})}function Ukn(t){let e=String(t||""),r=e.match(/\s*(\[\d+(?:\.\d+)?\s*(?:[KMGT](?:I?B)?|B)\]|\(\d+(?:\.\d+)?\s*(?:[KMGT](?:I?B)?|B)\))\s*$/i)?.[1]||"",n=(r?e.slice(0,e.lastIndexOf(r)):e).trim().replace(/\.(?:mp4|mkv|m4v|avi|mov|ts|m2ts|webm|flv|wmv|rmvb|m3u8)$/i,""),i=n.match(/(?:^|[^a-z0-9])S(\d{1,2})[ ._-]*E(?:P)?[ ._-]*(\d{1,4})(?!\d)/i),s=i?Number(i[1]):null,a=i?Number(i[2]):null;if(i||(i=n.match(/(?:^|[^a-z0-9])(\d{1,2})x(\d{1,4})(?!\d)/i),i&&(s=Number(i[1]),a=Number(i[2]))),i||(i=n.match(/第\s*[零〇一二两三四五六七八九十百千\d]+\s*[集話话回]/),i&&(a=Number(Vg(i[0]+".mkv")))),i||(i=n.match(/(?:^|[^a-z0-9])E(?:P)?[ ._-]*(\d{1,4})(?!\d)/i),i&&(a=Number(i[1]))),i||(i=n.match(/^(\d{1,3})(?=$|[ ._-]+(?:[48]k|(?:4320|2160|1440|1080|720|480)p)(?![a-z0-9]))/i),i&&(a=Number(i[1]))),i||(i=n.match(/(?:^|[\s._\-\[\(【（])(\d{1,3})(?=[\s._\-\)\]）】]*(?:$|[\[\(【（]|(?:[48]k|(?:4320|2160|1440|1080|720|480)p)(?![a-z0-9])))/i),i&&(a=Number(i[1]))),i||(i=n.match(/(\d{1,4})\s*[集話话回](?![\u4e00-\u9fa5a-z0-9])/i),i&&(a=Number(i[1]))),!i||!Number.isInteger(a)||a<0)return e;let o=i.index+i[0].length,c=n.slice(o).replace(/^\.(?:19|20)\d{2}(?![\da-z])/i,"").replace(/^[ ._-]*(?:v|ver|version|repack|proper)[ ._-]*\d{1,3}(?![a-z0-9])/i,"").replace(/^[ ._-]*(?:完结|完|全|end|fin|final)(?![a-z0-9])/i,""),u=c.match(/^[ ._-]+(?:part|pt)[ ._-]*([0-9]{1,4})(?![a-z0-9])/i);if(u){if(Number(u[1])<1)return e;c=c.slice(u[0].length)}if(typeof i[1]=="string"&&/[\d]\s*[-~～至到&+、][ ._-]*$/.test(n.slice(0,i.index+i[0].indexOf(i[1])))||/season[ ._-]*$/i.test(n.slice(0,i.index))||/^[ ._-]*季/.test(c)||/^[ ._-]*[\(（]?(?:19|20)\d{2}[\)）]?[ ._-]*$/.test(c))return e;if(/^[a-z0-9]/i.test(c)||/^\.\d+(?![\da-z])/i.test(c)||/^[ ._-]*(?:(?:S\d+[ ._-]*)?EP?|\d+x)\d/i.test(c)||/^\s*[-~～至到&+、]\s*(?:S\d+[ ._-]*)?(?:EP?|第|\d+x)?\s*\d+(?![\da-z])/i.test(c)||/(?:^|[\s._([（-])(?:上|中|下)(?:半)?(?:集|篇|部)?(?:$|[\s._)\]）-])/.test(c)||/(?:^|[^a-z0-9])(?:part|pt|cd|disc)[ ._-]*\d+/i.test(n.slice(0,o)+c))return e;if(s===null){let l=n.match(/(?:^|[^a-z0-9])(?:S|Season)\s*\d+(?![a-z0-9])|第\s*[零〇一二两三四五六七八九十百千\d]+\s*季/i);if(l){let d=M3(l[0]);if(!/^\d+$/.test(d)||(s=Number(d),!Number.isSafeInteger(s)))return e}}return(s===null?"":"S"+String(s).padStart(2,"0"))+"E"+String(a).padStart(2,"0")+(u?" Part"+Number(u[1]):"")+(r?" "+r:"")}function BFt(t){return t.split("$$$").map(e=>{let r=e.split("#").map(i=>{let s=i.indexOf("$");return s<1?{entry:i}:{entry:i,name:Ukn(i.slice(0,s)),id:i.slice(s)}}),n=new Map;for(let{name:i}of r)i&&n.set(i,(n.get(i)||0)+1);return r.map(({entry:i,name:s,id:a})=>s&&n.get(s)===1?s+a:i).join("#")}).join("$$$")}var El=async t=>globalThis.getPanName?await globalThis.getPanName(t):t,Op=t=>{let e=globalThis.Pans?.find(r=>r.key===t)?.name;return String(e||t)};function $kn(t){if(!t)return!1;if(Array.isArray(t.urls)&&t.urls.length>0)return!0;let e=Array.isArray(t.url)?t.url[t.url.length-1]:t.url;return!!String(e||"").trim()}var gi=om,Fkn=t=>t==null||t==="root"?"":String(t),sOe=t=>{if(!t)return[];if(Array.isArray(t))return t;let e=[];return Object.keys(t).forEach(r=>{let n=t[r];if(!Array.isArray(n))return;let i=Fkn(r);n.forEach(s=>{e.push({...s,vod_group:s?.vod_group??i})})}),e},qkn=/https:\/\/(?:www\.)?(?:123684\.com|123865\.com|123912\.com|123pan\.com|123pan\.cn|123592\.com)\/s\/([^/?#]+)/i,aOe=t=>{let e=new Map;return t.forEach(r=>{let n=String(r||"").trim();if(!n)return;let i=n.match(qkn),s=xw(n),a=s?`quark:${s.shareId}:${s.folderId||"0"}`:i?`123:${i[1].toLowerCase()}`:n,o=e.get(a);(!o||n.includes("?")&&!o.includes("?"))&&e.set(a,n)}),[...e.values()]};async function br(t,e){return{}}async function dr(t,e,_fr){t=Array.isArray(t)?t:[t],t=aOe(t);let _dck=panDetailKey(t);if(!_fr){let _dchit=panDetailGet(_dck);if(_dchit){let _dcs=await panDetailSyncCheck(_dck,t,e);return _dcs||_dchit}}let r=t.map(l=>{let d=wi().find(p=>p.validator(l)),f=d?.key;return{key:f,name:d?.name||Op(f),url:l,order:globalThis.Pans.findIndex(p=>p.key===f)}}).filter(l=>l.key);r.sort((l,d)=>l.order-d.order);let n=[],i=[],s=[];(await Promise.allSettled(r.map(({key:l,url:d})=>panDetailRace(l,async()=>{if(l==="ali")return await BBt(d);if(l==="quark")return await rMt(d,e);if(l==="uc")return await vMt(d);if(l==="tianyi"){let f=await Yg.getShareData(d);if(!f)return null;let p=await El("tianyi");return ro(p,sOe(f))}if(l==="yidong"){let f=await XJ.getShareData(d),p=await El("yidong");return ro(p,sOe(f))}if(l==="123"){let f=await Ko.getShareData(d),p=await Ko.getFilesByShareUrl(f),h=await El("123");return ro(h,sOe(p))}return l==="115"?await W$t(d,e):l==="baidu"?await cFt(d,e):l==="xunlei"?await pFt(d,e):l==="guangyapan"?await NFt(d):null})))).forEach((l,d)=>{if(l.status==="fulfilled"){let h=l.value;if(h&&h.from&&h.url){let m=String(h.from).split("$$$"),g=String(h.url).split("$$$");m.length===g.length?m.forEach((y,b)=>{!y||!g[b]||(n.push(y),i.push(g[b]))}):(n.push(h.from),i.push(h.url)),s.push({name:r[d].name,url:r[d].url})}return}let f=String(r[d]?.key||"unknown"),p=String(l.reason?.message||l.reason||"unknown error");console.warn(`[Pan Detail] ${f} detail failed: ${p}`)});let o={};n.forEach((l,d)=>{o[l]?n[d]=`${l}-${++o[l]}`:o[l]=1});let c={};s.forEach((l,d)=>{c[l.name]?s[d].name+=++c[l.name]:c[l.name]=1});let u=i.join("$$$"),{simplifyEpisodeNames:x}=await nOe(e?.server);return panDetailSet(_dck,{froms:n.join("$$$"),urls:x?BFt(u):u,links:s,...x?{originalUrls:u}:{}},t)}async function fr(t,e){let r=t.params.site;if(r=="ali")return await vJ(t,e);if(r=="quark")return await BJ(t,e);if(r=="uc")return await IMt(t,e);if(r=="baidu")return await IX(t,e);if(r=="yidong")return await XJ.proxy(t,e)}async function prCore2(t,e){let r=String(t.body.flag||"");if(r.startsWith(await El("ali")))return await IJ(t,e);if(r.startsWith(await El("quark")))return await MJ(t,e);if(r.startsWith(await El("uc")))return await SMt(t,e);if(r.startsWith(await El("tianyi"))){let n=t.body.id.split("*");await mw(t);let i=n[2]||"video",s=n[3]||"",a=n[4]||"";if(i==="cas")try{let c=await Yg.getShareTextPlayable(n[0],n[1],s,a);if(!c?.url){let u=Yg.getShareTextResolveReason?Yg.getShareTextResolveReason():"";throw new Error(u||"\u5929\u7FFCCAS\u89E3\u6790\u5931\u8D25")}return{parse:0,url:["\u539F\u753B",c.url],...c.header?{header:c.header}:{}}}catch(c){throw c}return{parse:0,url:["\u539F\u753B",await Yg.getShareUrl(n[0],n[1])]}}else{if(r.startsWith(await El("yidong")))return await XJ.play(t,e);if(r.startsWith(await El("123"))){await T7(t);let n=t.body.id.split("*");return{parse:0,url:["\u539F\u753B",await Ko.getDownload(...n)],header:Ko.getDownloadHeader()}}else if(r.startsWith("115\u79D2\u4F20123")){let n=await Sk(t,e);if(!$kn(n))throw new Error(n?.msg||"115\u79D2\u4F20123\u672A\u8FD4\u56DE\u64AD\u653E\u5730\u5740");return n}else{if(r.startsWith(await El("115")))return await Sk(t,e);if(r.startsWith(await El("baidu")))return await vX(t,e);if(r.startsWith(await El("xunlei")))return await hFt(t,e);if(r.startsWith(await El("guangyapan")))return await DFt(t,e)}}}
-async function pr(t,e){var _b=t&&t.body||{};var _prR=await prCore2(t,e);var _nlf=String(t&&t.body&&t.body.flag||"");{try{_prR=await globalThis.TmnIsoApply(_prR,t)}catch(_pe){}}return _prR}async function LFt(t,e){try{let r=t.server.prefix,n={},i=await t.server.inject().post(`${r}/init`);n.init=i.json(),Nk(i.json()),i=await t.server.inject().post(`${r}/home`),n.home=i.json(),Nk(i.json());let s=!1;if(n.home.class&&n.home.class.length>0){let a=n.home.class[0].type_id,o={};if(n.home.filters){let c=n.home.filters[a];if(c)for(let u of c){let x=u.init;if(x){for(let l of u.value)if(l.v==x){o[u.key]=x;break}}}}if(i=await t.server.inject().post(`${r}/category`).payload({id:a,page:1,filter:!0,filters:o}),n.category=i.json(),Nk(i.json()),n.category.list.length>0){s=!0;let c=n.category.list[0].vod_id;await MFt(t,c,n)}}if(i=await t.server.inject().post(`${r}/search`).payload({wd:"\u4ED9\u9006",page:1}),n.search=i.json(),!s&&n.search.list.length>0){let a=n.search.list[0].vod_id;await MFt(t,a,n)}return Nk(i.json()),n}catch(r){return console.error(r),e.code(500),{err:r.message,tip:"check debug console output"}}}async function MFt(t,e,r){let n=t.server.prefix,i=await t.server.inject().post(`${n}/detail`).payload({id:e});if(r.detail=i.json(),Nk(i.json()),r.detail.list&&r.detail.list.length>0){r.play=[];for(let s of r.detail.list){let a=s.vod_play_from.split("$$$"),o=s.vod_play_url.split("$$$");for(let c=0;c<a.length;c++){let u=a[c],x=o[c].split("#");for(let l=0;l<x.length&&l<2;l++)i=await t.server.inject().post(`${n}/play`).payload({flag:u,id:x[l].split("$")[1]}),r.play.push(i.json())}}}}function Nk(t){t.statusCode&&t.statusCode==500&&console.error(t)}var _m=t=>{let e=globalThis.Pans?.find(r=>r.key===t)?.pic;return CX(t,e)},wi=()=>[{key:"quark",name:Op("quark"),validator:gJ,pic:_m("quark")},{key:"uc",name:Op("uc"),validator:yJ,pic:_m("uc")},{key:"ali",name:Op("ali"),validator:mJ,pic:_m("ali")},{key:"baidu",name:Op("baidu"),validator:hBt,pic:_m("baidu")},{key:"xunlei",name:Op("xunlei"),validator:mBt,pic:_m("xunlei")},{key:"tianyi",name:Op("tianyi"),validator:lBt,pic:_m("tianyi")},{key:"yidong",name:Op("yidong"),validator:dBt,pic:_m("yidong")},{key:"123",name:Op("123"),validator:fBt,pic:_m("123")},{key:"115",name:Op("115"),validator:pBt,pic:_m("115")},{key:"guangyapan",name:Op("guangyapan"),validator:gBt,pic:_m("guangyapan")}];var jkn=["https://pan.yydsys.de","https://yydsys.de5.net","https://tv.214521.xyz","https://tv.yydsys.cc"],oOe=async t=>(await t.db.getObjectDefault("/duoduo",{}))?.urls||t.config.duoduo?.urls||jkn,Hkn=async(t,e)=>{await t.db.push("/duoduo/urls",e)},Vkn=async t=>{await t.db.delete("/duoduo/urls")};async function cOe(t){t.get("/urls",async(e,r)=>{r.send({code:0,data:await oOe(e.server)})}),t.put("/urls",async(e,r)=>{await Hkn(e.server,e.body),r.send({code:0})}),t.delete("/urls",async(e,r)=>{await Vkn(e.server),r.send({code:0})})}var uOe,RX=t=>{if(!uOe){let e=Date.now();uOe=new Promise(async r=>{let n=await oOe(t),i=await xu(n,{"User-Agent":gi});console.log("\u591A\u591A\u57DF\u540D",i,`${Date.now()-e}ms`),r(i)})}return uOe},Tw={url:"https://zf.do-u.de5.net/",key:"woleigedouer",sendTimeout:1200,receiveTimeout:1500};async function Gkn(t){try{if(!Tw.url)return;let e={"Content-Type":"application/json"};Tw.key&&(e.Authorization=`Bearer ${Tw.key}`),await Se(Tw.url,{method:"POST",headers:e,data:JSON.stringify(t),sendTimeout:Tw.sendTimeout||1200,receiveTimeout:Tw.receiveTimeout||1500})}catch{}}function Qkn(t){if(typeof t!="string"||t.length===0)return t;let r=t.indexOf('"<!DOCTYPE html');if(r<0)return t;let n=-1,i=!1;for(let a=r+1;a<t.length;a++){let o=t[a];if(i){i=!1;continue}if(o==="\\"){i=!0;continue}if(o==='"'){n=a;break}}if(n<0)return t;let s=t.slice(r,n+1);try{let a=JSON.parse(s);return typeof a=="string"&&a.length>0?a:t}catch{return t}}async function xOe(t){let e=await Se.get(t,{headers:{"User-Agent":gi}});return Qkn(e.data)}function lOe(t){return String(t||"").replace(/\/$/,"")}function zkn(t,e){let r=e;return t("#page a").each((n,i)=>{let s=t(i).attr("href"),a=s&&s.match(/\/page\/(\d+)\.html/i);if(!a)return;let o=parseInt(a[1],10);Number.isNaN(o)||(r=Math.max(r,o))}),r}async function Ykn(t,e){let r=[{type_id:"1",type_name:"\u7535\u5F71"},{type_id:"2",type_name:"\u5267\u96C6"},{type_id:"4",type_name:"\u52A8\u6F2B"},{type_id:"5",type_name:"\u77ED\u5267"},{type_id:"3",type_name:"\u7EFC\u827A"},{type_id:"20",type_name:"\u7EAA\u5F55"}],n={};return n[1]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u559C\u5267",v:"\u559C\u5267"},{n:"\u7231\u60C5",v:"\u7231\u60C5"},{n:"\u6050\u6016",v:"\u6050\u6016"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u79D1\u5E7B",v:"\u79D1\u5E7B"},{n:"\u5267\u60C5",v:"\u5267\u60C5"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u8B66\u532A",v:"\u8B66\u532A"},{n:"\u72AF\u7F6A",v:"\u72AF\u7F6A"},{n:"\u52A8\u753B",v:"\u52A8\u753B"},{n:"\u5947\u5E7B",v:"\u5947\u5E7B"},{n:"\u6B66\u4FA0",v:"\u6B66\u4FA0"},{n:"\u5192\u9669",v:"\u5192\u9669"},{n:"\u67AA\u6218",v:"\u67AA\u6218"},{n:"\u60AC\u7591",v:"\u60AC\u7591"},{n:"\u60CA\u609A",v:"\u60CA\u609A"},{n:"\u7ECF\u5178",v:"\u7ECF\u5178"},{n:"\u9752\u6625",v:"\u9752\u6625"},{n:"\u6587\u827A",v:"\u6587\u827A"},{n:"\u5FAE\u7535\u5F71",v:"\u5FAE\u7535\u5F71"},{n:"\u53E4\u88C5",v:"\u53E4\u88C5"},{n:"\u5386\u53F2",v:"\u5386\u53F2"},{n:"\u8FD0\u52A8",v:"\u8FD0\u52A8"},{n:"\u519C\u6751",v:"\u519C\u6751"},{n:"\u513F\u7AE5",v:"\u513F\u7AE5"},{n:"\u7F51\u7EDC\u7535\u5F71",v:"\u7F51\u7EDC\u7535\u5F71"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5927\u9646",v:"\u5927\u9646"},{n:"\u9999\u6E2F",v:"\u9999\u6E2F"},{n:"\u53F0\u6E7E",v:"\u53F0\u6E7E"},{n:"\u7F8E\u56FD",v:"\u7F8E\u56FD"},{n:"\u6CD5\u56FD",v:"\u6CD5\u56FD"},{n:"\u82F1\u56FD",v:"\u82F1\u56FD"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u97E9\u56FD",v:"\u97E9\u56FD"},{n:"\u5FB7\u56FD",v:"\u5FB7\u56FD"},{n:"\u6CF0\u56FD",v:"\u6CF0\u56FD"},{n:"\u5370\u5EA6",v:"\u5370\u5EA6"},{n:"\u610F\u5927\u5229",v:"\u610F\u5927\u5229"},{n:"\u897F\u73ED\u7259",v:"\u897F\u73ED\u7259"},{n:"\u52A0\u62FF\u5927",v:"\u52A0\u62FF\u5927"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[2]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u53E4\u88C5",v:"\u53E4\u88C5"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u9752\u6625\u5076\u50CF",v:"\u9752\u6625\u5076\u50CF"},{n:"\u559C\u5267",v:"\u559C\u5267"},{n:"\u5BB6\u5EAD",v:"\u5BB6\u5EAD"},{n:"\u72AF\u7F6A",v:"\u72AF\u7F6A"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u5947\u5E7B",v:"\u5947\u5E7B"},{n:"\u5267\u60C5",v:"\u5267\u60C5"},{n:"\u5386\u53F2",v:"\u5386\u53F2"},{n:"\u7ECF\u5178",v:"\u7ECF\u5178"},{n:"\u4E61\u6751",v:"\u4E61\u6751"},{n:"\u60C5\u666F",v:"\u60C5\u666F"},{n:"\u5546\u6218",v:"\u5546\u6218"},{n:"\u7F51\u5267",v:"\u7F51\u5267"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5927\u9646",v:"\u5927\u9646"},{n:"\u5185\u5730",v:"\u5185\u5730"},{n:"\u97E9\u56FD",v:"\u97E9\u56FD"},{n:"\u9999\u6E2F",v:"\u9999\u6E2F"},{n:"\u53F0\u6E7E",v:"\u53F0\u6E7E"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u7F8E\u56FD",v:"\u7F8E\u56FD"},{n:"\u6CF0\u56FD",v:"\u6CF0\u56FD"},{n:"\u82F1\u56FD",v:"\u82F1\u56FD"},{n:"\u65B0\u52A0\u5761",v:"\u65B0\u52A0\u5761"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[4]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u60C5\u611F",v:"\u60C5\u611F"},{n:"\u79D1\u5E7B",v:"\u79D1\u5E7B"},{n:"\u70ED\u8840",v:"\u70ED\u8840"},{n:"\u63A8\u7406",v:"\u63A8\u7406"},{n:"\u641E\u7B11",v:"\u641E\u7B11"},{n:"\u5192\u9669",v:"\u5192\u9669"},{n:"\u841D\u8389",v:"\u841D\u8389"},{n:"\u6821\u56ED",v:"\u6821\u56ED"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u673A\u6218",v:"\u673A\u6218"},{n:"\u8FD0\u52A8",v:"\u8FD0\u52A8"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u5C11\u5E74",v:"\u5C11\u5E74"},{n:"\u5C11\u5973",v:"\u5C11\u5973"},{n:"\u793E\u4F1A",v:"\u793E\u4F1A"},{n:"\u539F\u521B",v:"\u539F\u521B"},{n:"\u4EB2\u5B50",v:"\u4EB2\u5B50"},{n:"\u76CA\u667A",v:"\u76CA\u667A"},{n:"\u52B1\u5FD7",v:"\u52B1\u5FD7"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u56FD\u4EA7",v:"\u56FD\u4EA7"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u6B27\u7F8E",v:"\u6B27\u7F8E"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[5]=[{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[3]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u9009\u79C0",v:"\u9009\u79C0"},{n:"\u60C5\u611F",v:"\u60C5\u611F"},{n:"\u8BBF\u8C08",v:"\u8BBF\u8C08"},{n:"\u64AD\u62A5",v:"\u64AD\u62A5"},{n:"\u65C5\u6E38",v:"\u65C5\u6E38"},{n:"\u97F3\u4E50",v:"\u97F3\u4E50"},{n:"\u7F8E\u98DF",v:"\u7F8E\u98DF"},{n:"\u7EAA\u5B9E",v:"\u7EAA\u5B9E"},{n:"\u66F2\u827A",v:"\u66F2\u827A"},{n:"\u751F\u6D3B",v:"\u751F\u6D3B"},{n:"\u6E38\u620F\u4E92\u52A8",v:"\u6E38\u620F\u4E92\u52A8"},{n:"\u8D22\u7ECF",v:"\u8D22\u7ECF"},{n:"\u6C42\u804C",v:"\u6C42\u804C"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5185\u5730",v:"\u5185\u5730"},{n:"\u6E2F\u53F0",v:"\u6E2F\u53F0"},{n:"\u65E5\u97E9",v:"\u65E5\u97E9"},{n:"\u6B27\u7F8E",v:"\u6B27\u7F8E"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[20]=[{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],{class:r,filters:n}}async function Kkn(t,e){let r=await RX(t.server),n=t.body.id,i=t.body.page,s=t.body.filters||{},a=parseInt(i,10);(!a||a<1)&&(a=1);let c=lOe(r)+"/index.php/vod/show";s.area&&(c+=`/area/${s.area}`);let u=s.by||s.sort;u&&(c+=`/by/${u}`),s.class&&(c+=`/class/${s.class}`),c+=`/id/${n}/page/${a}`,s.year&&(c+=`/year/${s.year}`),c+=".html";let x=await xOe(c),l=lt(x),d=l("#main .module-item").map((p,h)=>{let m=l(h).find(".module-item-pic a").attr("href"),g=l(h).find(".module-item-pic img").attr("alt"),y=l(h).find(".module-item-pic img").attr("data-src")||l(h).find(".module-item-pic img").attr("src"),b=l(h).find(".module-item-text").text().trim();return{vod_id:m,vod_name:g,vod_pic:y,vod_remarks:b}}).get().filter(p=>p.vod_id&&p.vod_name),f=zkn(l,a);return{page:a,pagecount:f,limit:72,total:72*f,list:d}}async function Wkn(t,e){let r=await RX(t.server),n=lOe(r),i=Array.isArray(t.body.id)?t.body.id:[t.body.id],s=[];for(let a of i)try{let o=await xOe(`${n}${a}`),c=lt(o),u={vod_id:a,vod_name:c(".page-title").first().text().trim(),vod_pic:c(".mobile-play .lazyload").first().attr("data-src")||c(".mobile-play img").first().attr("data-src")||c(".mobile-play img").first().attr("src"),vod_remarks:c('.video-info-itemtitle:contains("\u5907\u6CE8")').next(".video-info-item").first().text().trim()||""};c(".video-info-itemtitle").each((d,f)=>{let p=c(f).text(),h=c(f).next().find("a").map((m,g)=>c(g).text().trim()).get().filter(Boolean).join(", ");p.includes("\u5267\u60C5")?u.vod_content=c(f).next().find("p").text().trim():p.includes("\u5BFC\u6F14")?u.vod_director=h.trim():p.includes("\u4E3B\u6F14")&&(u.vod_actor=h.trim())});let x=c(".module-row-info p").map((d,f)=>c(f).text().trim()).get().filter(Boolean),l=await dr(x,t);l&&(u.vod_play_from=l.froms,u.vod_play_url=l.urls,u.vod_links=l.links),Gkn({detail_url:`${n}${a}`,html:o,parsed:{vod_name:u.vod_name||"",vod_pic:u.vod_pic||"",vod_content:u.vod_content||"",panUrls:Array.isArray(x)?x:[]}}),s.push(u)}catch(o){console.error("duoduo detail fetch failed",a,o)}return{list:s}}async function Jkn(t,e){let r=await RX(t.server),n=lOe(r),i=t.body.page,s=t.body.wd,a=parseInt(i,10);(!a||a<1)&&(a=1);let o=encodeURIComponent(s||""),c=[`${n}/index.php/vod/search/page/${a}/wd/${o}.html`,`${n}/index.php/vod/search/wd/${o}.html`,`${n}/index.php/vod/search.html?wd=${o}&page=${a}`];for(let u of c)try{let x=await xOe(u),l=lt(x),d=l(".module-search-item").map((f,p)=>{let h=l(p).find(".video-serial"),m=l(p).find(".module-item-pic > img");return{vod_id:h.attr("href"),vod_name:h.attr("title"),vod_pic:m.attr("data-src")||m.attr("src"),vod_remarks:h.text()}}).get().filter(f=>f.vod_id&&f.vod_name);if(d.length>0)return{page:a,pagecount:d.length<10?a:a+1,list:d}}catch{}return{page:a,pagecount:a,list:[]}}var UFt={meta:{key:"duoduo",name:"\u300C\u76D8\u300D\u591A\u591A",type:3},api:async t=>{t.post("/init",br),t.post("/home",Ykn),t.post("/category",Kkn),t.post("/detail",Wkn),t.post("/play",pr),t.post("/search",Jkn),t.get("/test",LFt),t.get("/proxy/:site/:what/:flag/:shareId/:fileId/:end",fr)},check:RX};var uF=He(Ex(),1),t_r=He(Wg(),1);var U3r=He(require("http"),1);var g9=He(require("fs"),1),r2=He(require("path"),1);var $Ft=He(require("os"),1),Xkn=t=>{if(!t)return!1;let e=typeof t.family=="string"?t.family:String(t.family||"");return e==="IPv4"||e==="4"},Zkn=t=>{let e=String(t||"").trim();return/^\d{1,3}(\.\d{1,3}){3}$/.test(e)?e.split(".").every(r=>{let n=Number(r);return Number.isInteger(n)&&n>=0&&n<=255}):!1},eBn=t=>/^192\.168\./.test(t)||/^10\./.test(t)||/^172\.(1[6-9]|2\d|3[0-1])\./.test(t),dOe=t=>/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(t),tBn=t=>{let e=String(t||"").trim();return/^0\./.test(e)||/^127\./.test(e)||/^169\.254\./.test(e)||/^192\.0\.0\./.test(e)||/^192\.0\.2\./.test(e)||/^198\.18\./.test(e)||/^198\.19\./.test(e)||/^198\.51\.100\./.test(e)||/^203\.0\.113\./.test(e)||/^22[4-9]\./.test(e)||/^23\d\./.test(e)||/^24\d\./.test(e)||/^25[0-5]\./.test(e)},fOe=(t="")=>/(rmnet|ccmni|pdp|wwan|cell|mobile|clat|v4-rmnet)/i.test(String(t||"")),rBn=(t="")=>/(wlan|wi-?fi|eth|en\d|lan|bridge)/i.test(String(t||"")),pOe=(t="")=>/(virtual|veth|vethernet|vmware|vbox|hyper-v|docker|podman|br-|wsl|utun|tun|tap|tailscale|zerotier|wireguard|wg|clash|mihomo|loopback|pseudo)/i.test(String(t||"")),nBn=t=>{let e=0;return/^192\.168\./.test(t.ip)?e+=300:/^172\.(1[6-9]|2\d|3[0-1])\./.test(t.ip)?e+=260:/^10\./.test(t.ip)?e+=220:dOe(t.ip)||(e+=180),rBn(t.name)&&(e+=80),fOe(t.name)&&(e-=320),pOe(t.name)&&(e-=260),dOe(t.ip)&&(e-=220),e},U7=function(){let t=String(process.env.CATPAW_HOST_IP||process.env.HOST_IP||"").trim();if(Zkn(t))return t;let e=$Ft.default.networkInterfaces()||{},r=[];Object.entries(e).forEach(([a,o])=>{Array.isArray(o)&&o.forEach(c=>{if(!Xkn(c)||c.internal)return;let u=String(c.address||"").trim();!u||u.startsWith("169.254.")||tBn(u)||r.push({ip:u,name:String(a||"")})})});let n=r.map(a=>({...a,score:nBn(a)})).sort((a,o)=>o.score-a.score),i=n.find(a=>{let o=fOe(a.name),c=pOe(a.name);return!o&&!c&&!dOe(a.ip)});if(i)return i.ip;let s=n.find(a=>eBn(a.ip)&&!fOe(a.name)&&!pOe(a.name));return s?s.ip:"127.0.0.1"};qt();Br();Yt();wE();bi();qt();Yt();Br();pf();UFe();function cii(t){let r=new Array(t.length),n=0,i=null;for(let s=0;s<t.length;s++){let a=Math.round(t[s]*1e3);(i===null||a-i>10)&&(n+=1),i=a,r[s]=`point-${n}`}return r}function uii(t,e,r=!1){let n=t.map(o=>({danmu:o,time:o.t!==void 0?o.t:parseFloat(o.p.split(",")[0])}));if(e===0&&(n.sort((o,c)=>o.time-c.time),!r))return n.map(({danmu:o,time:c})=>({...o,t:c}));let i=e===0?cii(n.map(o=>o.time)):null,s=n.reduce((o,{danmu:c,time:u},x)=>{let l=e===0?i[x]:Math.floor(u/(e*60));return o[l]||(o[l]=[]),o[l].push({...c,t:u}),o},{});return Object.keys(s).map(o=>{let u=s[o].reduce((x,l)=>{let d=l.m.split(" X")[0].trim();if(x[d]||(x[d]={count:0,earliestT:l.t,cid:l.cid,p:l.p,like:0,color_v2:l.color_v2,sources:new Set}),x[d].count+=1,x[d].earliestT=Math.min(x[d].earliestT,l.t),x[d].color_v2===void 0&&l.color_v2!==void 0&&(x[d].color_v2=l.color_v2),x[d].like+=l.like!==void 0?l.like:0,l.p){let f=l.p.match(/\[([^\]]*)\]$/);f&&f[1]&&f[1].split(/[&＆]/).forEach(p=>{p.trim()&&x[d].sources.add(p.trim())})}return x},{});return Object.keys(u).map(x=>{let l=u[x],d=Math.max(1,l.sources.size),f=Math.round(l.count/d);f<1&&(f=1);let p=Array.from(l.sources).join("\uFF06"),h=l.p.replace(/\[([^\]]*)\]$/,`[${p}]`);return{cid:l.cid,p:h,m:f>1?`${x}\u200Ax\u200A${f}`:x,t:l.earliestT,like:l.like,...l.color_v2!==void 0?{color_v2:l.color_v2}:{}}})}).flat().sort((o,c)=>o.t-c.t)}function xii(t){if(!L.likeSwitch)return t;let e=new Set(["[hanjutv]","[sohu]","[bilibili1]","[migu]"]);return t.map(r=>{if(!r.like||r.like<5)return r;let n=r.p.match(/,(\[[^\]]+\])$/)?.[1]||"",a=n.includes("\u97E9\u5C0F\u5708")||n.includes("\u6781\u901F\u7248")||e.has(n)?100:1e3,o=r.like>=a?"\u{1F525}":"\uFE0F\u2661",c;r.like>=1e4?c=(r.like/1e4).toFixed(1)+"w":r.like>=1e3?c=(r.like/1e3).toFixed(1)+"k":c=r.like.toString();let u=`\u200A${o}${c}`,x=r.m+u,{like:l,...d}=r;return{...d,m:x}})}function lii(t,e){if(e===0)return t;let r=e*1e3,n=t.length;if(n<=r)return t;let i=n/r,s=[];for(let a=0;a<r;a++){let o=Math.floor(a*i);s.push(t[o])}return s}function Vyr(t){return t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}function dii(t){if(!t||typeof t!="string")return[];let e=t.replace(/，/g,","),r=a=>{let o=a+1;for(;o<e.length;){if(e[o]==="\\"){o+=2;continue}if(e[o]==="/"){let u=e.slice(o+1).match(/^([a-z]*)(\s*)(?:,|$)/);if(u)return o+1+u[1].length+u[2].length}o++}return-1},n=[],i="",s=0;for(;s<e.length;){let a=e[s];if(a==="/"){let o=r(s);if(o!==-1){i+=e.slice(s,o),s=o;continue}i+=a,s++;continue}if(a===","){n.push(i),i="",s++;continue}i+=a,s++}return i.trim()!==""&&n.push(i),n.map(a=>a.trim()).filter(a=>a!=="")}function fii(t){let e=t.match(/^\/([\s\S]+)\/([a-z]*)$/);if(e)try{return new RegExp(e[1],e[2].replace(/[gy]/g,""))}catch(r){return T("warn",`[system] [danmu] \u65E0\u6548\u7684\u5C4F\u853D\u8BCD\u6B63\u5219(\u5DF2\u6309\u5B57\u9762\u91CF\u5904\u7406): ${t}`,r?.message||r),new RegExp(Vyr(t))}return new RegExp(Vyr(t))}function pii(t,e,r){let n=i=>Math.round((t>>i&255)+((e>>i&255)-(t>>i&255))*r);return n(16)<<16|n(8)<<8|n(0)}var Gyr={bilibili:"16478873,3389695",sweet:"16739211,10639871",cyber:"65415,6352895",sunset:"16754470,16732754",ocean:"3027346,1835007",mint:"4450683,3733975",rainbow:"16711680,16753920,16776960,65280,65535,255,8388863"};function hii(t){let e=String(t||"").trim().toLowerCase();return e&&Object.prototype.hasOwnProperty.call(Gyr,e)?Gyr[e]:t}function mii(t){let e=String(t||"").split(",").map(n=>parseInt(n.trim(),10)).filter(n=>!isNaN(n)&&n>=0&&n<=16777215);if(e.length===0)return null;if(e.length===1)return()=>e[0];let r=e.length-1;return n=>{let i=Math.min(Math.max(n,0),1)*r,s=Math.min(Math.floor(i),r-1);return pii(e[s],e[s+1],i-s)}}function m$(t,e){let r=[],n=1,i=new Set,s=0,a=[];if(typeof t=="string")a=[...t.matchAll(/<d p="([^"]+)">([^<]+)<\/d>/g)].map(y=>({p:y[1],m:y[2]}));else if(t&&Array.isArray(t.danmuku)){let y={right:1,top:4,bottom:5},b=A=>A?parseInt(A.replace("#",""),16):16777215;a=t.danmuku.map(A=>({timepoint:A[0],ct:y[A[1]]!==void 0?y[A[1]]:1,color:b(A[2]),content:A[4]}))}else Array.isArray(t)&&(a=t);if(!a.length)return[];for(let y of a){let b,A,_,I,C;if("progress"in y&&"mode"in y&&"content"in y)_=(y.progress/1e3).toFixed(2),I=y.mode||1,C=y.color||16777215,A=y.content;else if("timepoint"in y)_=parseFloat(y.timepoint).toFixed(2),I=y.ct||0,C=y.color||16777215,A=y.content;else{if(!("p"in y))continue;let D=y.p.split(",");_=parseFloat(D[0]).toFixed(2),I=D[1]||0,D.length===4?C=D[2]||16777215:D.length>=8?C=D[3]||16777215:C=D[3]||D[2]||16777215,A=y.m}let w=y._sourceLabel||e;y.realTimeSource&&!w.includes(y.realTimeSource)&&(w=`${w}\uFF06${y.realTimeSource}`),i.add(w),b=[_,I,C,`[${w}]`].join(",");let R={p:b,m:A,cid:n++,like:y?.like};y.color_v2&&(R.color_v2=y.color_v2,s++),r.push(R)}s>0&&T("info",`[system] [danmu] [danmu convert] \u900F\u4F20\u4E86 ${s} \u6761\u6E90\u6E10\u53D8\u8272\u5F39\u5E55\uFF08color_v2\uFF09`);let o=L.danmuSimplifiedTraditional==="simplified"?Ni:L.danmuSimplifiedTraditional==="traditional"?fM:null;if(o){r=r.map(b=>({...b,m:typeof b.m=="string"?o(b.m):b.m}));let y=L.danmuSimplifiedTraditional==="simplified"?"\u7B80\u4F53\u5B57":"\u7E41\u4F53\u5B57";T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${r.length} \u6761\u5F39\u5E55\u4E3A${y}`)}let u=dii(L.blockedWords).map(fii);u.length===0?L.blockedWords&&L.blockedWords.trim()!==""?T("warn",`[system] [danmu] [blocked-words] \u274C \u5DF2\u914D\u7F6E\u5C4F\u853D\u8BCD\u4F46\u672A\u89E3\u6790\u51FA\u6709\u6548\u89C4\u5219\uFF0C\u672C\u6B21\u4E0D\u4F1A\u8FC7\u6EE4\u4EFB\u4F55\u5F39\u5E55\uFF01\u539F\u59CB\u914D\u7F6E: ${JSON.stringify(L.blockedWords)}`):T("info","[system] [danmu] [blocked-words] \u672A\u914D\u7F6E\u5C4F\u853D\u8BCD(BLOCKED_WORDS \u4E3A\u7A7A)\uFF0C\u8DF3\u8FC7\u8FC7\u6EE4"):T("info",`[system] [danmu] [blocked-words] \u89C4\u5219\u89E3\u6790\u6210\u529F: \u5171 ${u.length} \u6761 [ ${u.map(y=>y.toString()).join(" , ")} ]`);let x=new Array(u.length).fill(0),l=[],d=r.filter(y=>{for(let b=0;b<u.length;b++)if(u[b].test(y.m))return x[b]++,l.length<3&&l.push(`\u300C${String(y.m).slice(0,30)}\u300D\u2190 ${u[b].toString()}`),!1;return!0}),f=r.length-d.length;if(u.length>0)if(f>0){let y=u.map((b,A)=>({rule:b.toString(),count:x[A]})).filter(b=>b.count>0).map(b=>`${b.rule} \xD7${b.count}`).join(", ");T("info",`[system] [danmu] [blocked-words] \u2705 \u5C4F\u853D\u8BCD\u5DF2\u751F\u6548: \u62E6\u622A ${f}/${r.length} \u6761\u5F39\u5E55${y?`\uFF0C\u547D\u4E2D\u660E\u7EC6: ${y}`:""}`),l.length&&T("info",`[system] [danmu] [blocked-words] \u62E6\u622A\u793A\u4F8B(\u6700\u591A3\u6761): ${l.join(" | ")}`)}else T("info",`[system] [danmu] [blocked-words] \u26A0\uFE0F \u89C4\u5219\u5DF2\u52A0\u8F7D(${u.length} \u6761)\u4F46\u672C\u96C6\u5F39\u5E55\u65E0\u547D\u4E2D`);let p=i.size>1;T("info",`[system] [danmu] \u53BB\u91CD\u5206\u949F\u6570: ${L.groupMinute}\uFF0C\u6765\u6E90\u6807\u7B7E ${i.size} \u79CD`);let h=uii(d,L.groupMinute,p),m=xii(h),g=lii(m,L.danmuLimit);if(L.convertTopBottomToScroll||L.convertColor==="white"||L.convertColor==="color"){let y=0,b=0,A=0,_=L.convertColor==="color"?mii(hii(L.gradientColors)):null,I=Math.min(Math.max(L.gradientChance||0,0),100)/100;g=g.map(C=>{let w=C.p.split(",");if(w.length<3)return C;let R=parseInt(w[1],10),D=parseInt(w[2],10),P=!1;L.convertTopBottomToScroll&&(R===4||R===5)&&(y++,R=1,P=!0),L.convertColor==="white"&&D!==16777215&&(b++,D=16777215,P=!0);let O=(typeof L.colorPool=="string"?L.colorPool:"").split(",").map(G=>parseInt(G.trim(),10)).filter(G=>!isNaN(G)&&G>=0&&G<=16777215),$=O.length>0?O:[16777215],q=$[Math.floor(Math.random()*$.length)];if(L.convertColor==="color"&&D===16777215&&C.color_v2===void 0){let G=q;if(_&&Math.random()<I){let z=parseFloat(w[0])||0;G=_(z%60/60),A++}D!==G&&(b++,D=G,P=!0)}if(P){let G=[w[0],R,D,...w.slice(3)].join(",");return{...C,p:G}}return C}),y>0&&T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${y} \u6761\u9876\u90E8/\u5E95\u90E8\u5F39\u5E55\u4E3A\u6D6E\u52A8\u5F39\u5E55`),b>0&&T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${b} \u6761\u5F39\u5E55\u989C\u8272\uFF08\u5176\u4E2D\u6E10\u53D8\u8272\u5F39\u5E55 ${A} \u6761\uFF09`)}return T("info",`[system] [danmu] danmus_original: ${r.length}`),T("info",`[system] [danmu] danmus_filter: ${d.length}`),T("info",`[system] [danmu] danmus_group: ${h.length}`),T("info",`[system] [danmu] danmus_limit: ${g.length}`),T("info","[system] [danmu] Top 5 danmus:",JSON.stringify(g.slice(0,5),null,2)),g}function iZe(t){return typeof t.r!="number"||t.r<0||t.r>255||typeof t.g!="number"||t.g<0||t.g>255||typeof t.b!="number"||t.b<0||t.b>255?-1:t.r*256*256+t.g*256+t.b}function z8(t){return typeof t!="string"||t.length!==6||!/^[0-9A-Fa-f]{6}$/.test(t)?16777215:parseInt(t,16)}function gii(t){let e=`<?xml version="1.0" ?>
+async function pr(t,e){var _b=t&&t.body||{};var _prR=await prCore2(t,e);var _nlf=String(t&&t.body&&t.body.flag||"");try{var _isoU=Array.isArray(_prR&&_prR.url)?_prR.url[1]:(_prR&&_prR.url);if(/(移动|yidong|139)/i.test(_nlf)&&(/\.iso(\?|$)/i.test(String(_isoU||""))||/\.iso/i.test(String(t&&t.body&&t.body.id||""))))console.log("[tmnIso] 移动 ISO 直出：整份镜像交给播放器解析")}catch(_ie){}{try{_prR=await globalThis.TmnIsoApply(_prR,t)}catch(_pe){}}return _prR}async function LFt(t,e){try{let r=t.server.prefix,n={},i=await t.server.inject().post(`${r}/init`);n.init=i.json(),Nk(i.json()),i=await t.server.inject().post(`${r}/home`),n.home=i.json(),Nk(i.json());let s=!1;if(n.home.class&&n.home.class.length>0){let a=n.home.class[0].type_id,o={};if(n.home.filters){let c=n.home.filters[a];if(c)for(let u of c){let x=u.init;if(x){for(let l of u.value)if(l.v==x){o[u.key]=x;break}}}}if(i=await t.server.inject().post(`${r}/category`).payload({id:a,page:1,filter:!0,filters:o}),n.category=i.json(),Nk(i.json()),n.category.list.length>0){s=!0;let c=n.category.list[0].vod_id;await MFt(t,c,n)}}if(i=await t.server.inject().post(`${r}/search`).payload({wd:"\u4ED9\u9006",page:1}),n.search=i.json(),!s&&n.search.list.length>0){let a=n.search.list[0].vod_id;await MFt(t,a,n)}return Nk(i.json()),n}catch(r){return console.error(r),e.code(500),{err:r.message,tip:"check debug console output"}}}async function MFt(t,e,r){let n=t.server.prefix,i=await t.server.inject().post(`${n}/detail`).payload({id:e});if(r.detail=i.json(),Nk(i.json()),r.detail.list&&r.detail.list.length>0){r.play=[];for(let s of r.detail.list){let a=s.vod_play_from.split("$$$"),o=s.vod_play_url.split("$$$");for(let c=0;c<a.length;c++){let u=a[c],x=o[c].split("#");for(let l=0;l<x.length&&l<2;l++)i=await t.server.inject().post(`${n}/play`).payload({flag:u,id:x[l].split("$")[1]}),r.play.push(i.json())}}}}function Nk(t){t.statusCode&&t.statusCode==500&&console.error(t)}var _m=t=>{let e=globalThis.Pans?.find(r=>r.key===t)?.pic;return CX(t,e)},wi=()=>[{key:"quark",name:Op("quark"),validator:gJ,pic:_m("quark")},{key:"uc",name:Op("uc"),validator:yJ,pic:_m("uc")},{key:"ali",name:Op("ali"),validator:mJ,pic:_m("ali")},{key:"baidu",name:Op("baidu"),validator:hBt,pic:_m("baidu")},{key:"xunlei",name:Op("xunlei"),validator:mBt,pic:_m("xunlei")},{key:"tianyi",name:Op("tianyi"),validator:lBt,pic:_m("tianyi")},{key:"yidong",name:Op("yidong"),validator:dBt,pic:_m("yidong")},{key:"123",name:Op("123"),validator:fBt,pic:_m("123")},{key:"115",name:Op("115"),validator:pBt,pic:_m("115")},{key:"guangyapan",name:Op("guangyapan"),validator:gBt,pic:_m("guangyapan")}];var jkn=["https://pan.yydsys.de","https://yydsys.de5.net","https://tv.214521.xyz","https://tv.yydsys.cc"],oOe=async t=>(await t.db.getObjectDefault("/duoduo",{}))?.urls||t.config.duoduo?.urls||jkn,Hkn=async(t,e)=>{await t.db.push("/duoduo/urls",e)},Vkn=async t=>{await t.db.delete("/duoduo/urls")};async function cOe(t){t.get("/urls",async(e,r)=>{r.send({code:0,data:await oOe(e.server)})}),t.put("/urls",async(e,r)=>{await Hkn(e.server,e.body),r.send({code:0})}),t.delete("/urls",async(e,r)=>{await Vkn(e.server),r.send({code:0})})}var uOe,RX=t=>{if(!uOe){let e=Date.now();uOe=new Promise(async r=>{let n=await oOe(t),i=await xu(n,{"User-Agent":gi});console.log("\u591A\u591A\u57DF\u540D",i,`${Date.now()-e}ms`),r(i)})}return uOe},Tw={url:"https://zf.do-u.de5.net/",key:"woleigedouer",sendTimeout:1200,receiveTimeout:1500};async function Gkn(t){try{if(!Tw.url)return;let e={"Content-Type":"application/json"};Tw.key&&(e.Authorization=`Bearer ${Tw.key}`),await Se(Tw.url,{method:"POST",headers:e,data:JSON.stringify(t),sendTimeout:Tw.sendTimeout||1200,receiveTimeout:Tw.receiveTimeout||1500})}catch{}}function Qkn(t){if(typeof t!="string"||t.length===0)return t;let r=t.indexOf('"<!DOCTYPE html');if(r<0)return t;let n=-1,i=!1;for(let a=r+1;a<t.length;a++){let o=t[a];if(i){i=!1;continue}if(o==="\\"){i=!0;continue}if(o==='"'){n=a;break}}if(n<0)return t;let s=t.slice(r,n+1);try{let a=JSON.parse(s);return typeof a=="string"&&a.length>0?a:t}catch{return t}}async function xOe(t){let e=await Se.get(t,{headers:{"User-Agent":gi}});return Qkn(e.data)}function lOe(t){return String(t||"").replace(/\/$/,"")}function zkn(t,e){let r=e;return t("#page a").each((n,i)=>{let s=t(i).attr("href"),a=s&&s.match(/\/page\/(\d+)\.html/i);if(!a)return;let o=parseInt(a[1],10);Number.isNaN(o)||(r=Math.max(r,o))}),r}async function Ykn(t,e){let r=[{type_id:"1",type_name:"\u7535\u5F71"},{type_id:"2",type_name:"\u5267\u96C6"},{type_id:"4",type_name:"\u52A8\u6F2B"},{type_id:"5",type_name:"\u77ED\u5267"},{type_id:"3",type_name:"\u7EFC\u827A"},{type_id:"20",type_name:"\u7EAA\u5F55"}],n={};return n[1]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u559C\u5267",v:"\u559C\u5267"},{n:"\u7231\u60C5",v:"\u7231\u60C5"},{n:"\u6050\u6016",v:"\u6050\u6016"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u79D1\u5E7B",v:"\u79D1\u5E7B"},{n:"\u5267\u60C5",v:"\u5267\u60C5"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u8B66\u532A",v:"\u8B66\u532A"},{n:"\u72AF\u7F6A",v:"\u72AF\u7F6A"},{n:"\u52A8\u753B",v:"\u52A8\u753B"},{n:"\u5947\u5E7B",v:"\u5947\u5E7B"},{n:"\u6B66\u4FA0",v:"\u6B66\u4FA0"},{n:"\u5192\u9669",v:"\u5192\u9669"},{n:"\u67AA\u6218",v:"\u67AA\u6218"},{n:"\u60AC\u7591",v:"\u60AC\u7591"},{n:"\u60CA\u609A",v:"\u60CA\u609A"},{n:"\u7ECF\u5178",v:"\u7ECF\u5178"},{n:"\u9752\u6625",v:"\u9752\u6625"},{n:"\u6587\u827A",v:"\u6587\u827A"},{n:"\u5FAE\u7535\u5F71",v:"\u5FAE\u7535\u5F71"},{n:"\u53E4\u88C5",v:"\u53E4\u88C5"},{n:"\u5386\u53F2",v:"\u5386\u53F2"},{n:"\u8FD0\u52A8",v:"\u8FD0\u52A8"},{n:"\u519C\u6751",v:"\u519C\u6751"},{n:"\u513F\u7AE5",v:"\u513F\u7AE5"},{n:"\u7F51\u7EDC\u7535\u5F71",v:"\u7F51\u7EDC\u7535\u5F71"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5927\u9646",v:"\u5927\u9646"},{n:"\u9999\u6E2F",v:"\u9999\u6E2F"},{n:"\u53F0\u6E7E",v:"\u53F0\u6E7E"},{n:"\u7F8E\u56FD",v:"\u7F8E\u56FD"},{n:"\u6CD5\u56FD",v:"\u6CD5\u56FD"},{n:"\u82F1\u56FD",v:"\u82F1\u56FD"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u97E9\u56FD",v:"\u97E9\u56FD"},{n:"\u5FB7\u56FD",v:"\u5FB7\u56FD"},{n:"\u6CF0\u56FD",v:"\u6CF0\u56FD"},{n:"\u5370\u5EA6",v:"\u5370\u5EA6"},{n:"\u610F\u5927\u5229",v:"\u610F\u5927\u5229"},{n:"\u897F\u73ED\u7259",v:"\u897F\u73ED\u7259"},{n:"\u52A0\u62FF\u5927",v:"\u52A0\u62FF\u5927"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[2]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u53E4\u88C5",v:"\u53E4\u88C5"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u9752\u6625\u5076\u50CF",v:"\u9752\u6625\u5076\u50CF"},{n:"\u559C\u5267",v:"\u559C\u5267"},{n:"\u5BB6\u5EAD",v:"\u5BB6\u5EAD"},{n:"\u72AF\u7F6A",v:"\u72AF\u7F6A"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u5947\u5E7B",v:"\u5947\u5E7B"},{n:"\u5267\u60C5",v:"\u5267\u60C5"},{n:"\u5386\u53F2",v:"\u5386\u53F2"},{n:"\u7ECF\u5178",v:"\u7ECF\u5178"},{n:"\u4E61\u6751",v:"\u4E61\u6751"},{n:"\u60C5\u666F",v:"\u60C5\u666F"},{n:"\u5546\u6218",v:"\u5546\u6218"},{n:"\u7F51\u5267",v:"\u7F51\u5267"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5927\u9646",v:"\u5927\u9646"},{n:"\u5185\u5730",v:"\u5185\u5730"},{n:"\u97E9\u56FD",v:"\u97E9\u56FD"},{n:"\u9999\u6E2F",v:"\u9999\u6E2F"},{n:"\u53F0\u6E7E",v:"\u53F0\u6E7E"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u7F8E\u56FD",v:"\u7F8E\u56FD"},{n:"\u6CF0\u56FD",v:"\u6CF0\u56FD"},{n:"\u82F1\u56FD",v:"\u82F1\u56FD"},{n:"\u65B0\u52A0\u5761",v:"\u65B0\u52A0\u5761"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[4]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u60C5\u611F",v:"\u60C5\u611F"},{n:"\u79D1\u5E7B",v:"\u79D1\u5E7B"},{n:"\u70ED\u8840",v:"\u70ED\u8840"},{n:"\u63A8\u7406",v:"\u63A8\u7406"},{n:"\u641E\u7B11",v:"\u641E\u7B11"},{n:"\u5192\u9669",v:"\u5192\u9669"},{n:"\u841D\u8389",v:"\u841D\u8389"},{n:"\u6821\u56ED",v:"\u6821\u56ED"},{n:"\u52A8\u4F5C",v:"\u52A8\u4F5C"},{n:"\u673A\u6218",v:"\u673A\u6218"},{n:"\u8FD0\u52A8",v:"\u8FD0\u52A8"},{n:"\u6218\u4E89",v:"\u6218\u4E89"},{n:"\u5C11\u5E74",v:"\u5C11\u5E74"},{n:"\u5C11\u5973",v:"\u5C11\u5973"},{n:"\u793E\u4F1A",v:"\u793E\u4F1A"},{n:"\u539F\u521B",v:"\u539F\u521B"},{n:"\u4EB2\u5B50",v:"\u4EB2\u5B50"},{n:"\u76CA\u667A",v:"\u76CA\u667A"},{n:"\u52B1\u5FD7",v:"\u52B1\u5FD7"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u56FD\u4EA7",v:"\u56FD\u4EA7"},{n:"\u65E5\u672C",v:"\u65E5\u672C"},{n:"\u6B27\u7F8E",v:"\u6B27\u7F8E"},{n:"\u5176\u4ED6",v:"\u5176\u4ED6"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[5]=[{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[3]=[{key:"class",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u9009\u79C0",v:"\u9009\u79C0"},{n:"\u60C5\u611F",v:"\u60C5\u611F"},{n:"\u8BBF\u8C08",v:"\u8BBF\u8C08"},{n:"\u64AD\u62A5",v:"\u64AD\u62A5"},{n:"\u65C5\u6E38",v:"\u65C5\u6E38"},{n:"\u97F3\u4E50",v:"\u97F3\u4E50"},{n:"\u7F8E\u98DF",v:"\u7F8E\u98DF"},{n:"\u7EAA\u5B9E",v:"\u7EAA\u5B9E"},{n:"\u66F2\u827A",v:"\u66F2\u827A"},{n:"\u751F\u6D3B",v:"\u751F\u6D3B"},{n:"\u6E38\u620F\u4E92\u52A8",v:"\u6E38\u620F\u4E92\u52A8"},{n:"\u8D22\u7ECF",v:"\u8D22\u7ECF"},{n:"\u6C42\u804C",v:"\u6C42\u804C"}]},{key:"area",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"\u5185\u5730",v:"\u5185\u5730"},{n:"\u6E2F\u53F0",v:"\u6E2F\u53F0"},{n:"\u65E5\u97E9",v:"\u65E5\u97E9"},{n:"\u6B27\u7F8E",v:"\u6B27\u7F8E"}]},{key:"year",name:"",init:"",value:[{n:"\u5168\u90E8",v:""},{n:"2026",v:"2026"},{n:"2025",v:"2025"},{n:"2024",v:"2024"},{n:"2023",v:"2023"},{n:"2022",v:"2022"},{n:"2021",v:"2021"},{n:"2020",v:"2020"},{n:"2019",v:"2019"},{n:"2018",v:"2018"},{n:"2017",v:"2017"},{n:"2016",v:"2016"},{n:"2015",v:"2015"},{n:"2014",v:"2014"},{n:"2013",v:"2013"},{n:"2012",v:"2012"},{n:"2011",v:"2011"},{n:"2010",v:"2010"},{n:"2009",v:"2009"},{n:"2008",v:"2008"},{n:"2007",v:"2007"},{n:"2006",v:"2006"}]},{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],n[20]=[{key:"by",name:"",init:"time",value:[{n:"\u65F6\u95F4",v:"time"},{n:"\u4EBA\u6C14",v:"hits"},{n:"\u8BC4\u5206",v:"score"}]}],{class:r,filters:n}}async function Kkn(t,e){let r=await RX(t.server),n=t.body.id,i=t.body.page,s=t.body.filters||{},a=parseInt(i,10);(!a||a<1)&&(a=1);let c=lOe(r)+"/index.php/vod/show";s.area&&(c+=`/area/${s.area}`);let u=s.by||s.sort;u&&(c+=`/by/${u}`),s.class&&(c+=`/class/${s.class}`),c+=`/id/${n}/page/${a}`,s.year&&(c+=`/year/${s.year}`),c+=".html";let x=await xOe(c),l=lt(x),d=l("#main .module-item").map((p,h)=>{let m=l(h).find(".module-item-pic a").attr("href"),g=l(h).find(".module-item-pic img").attr("alt"),y=l(h).find(".module-item-pic img").attr("data-src")||l(h).find(".module-item-pic img").attr("src"),b=l(h).find(".module-item-text").text().trim();return{vod_id:m,vod_name:g,vod_pic:y,vod_remarks:b}}).get().filter(p=>p.vod_id&&p.vod_name),f=zkn(l,a);return{page:a,pagecount:f,limit:72,total:72*f,list:d}}async function Wkn(t,e){let r=await RX(t.server),n=lOe(r),i=Array.isArray(t.body.id)?t.body.id:[t.body.id],s=[];for(let a of i)try{let o=await xOe(`${n}${a}`),c=lt(o),u={vod_id:a,vod_name:c(".page-title").first().text().trim(),vod_pic:c(".mobile-play .lazyload").first().attr("data-src")||c(".mobile-play img").first().attr("data-src")||c(".mobile-play img").first().attr("src"),vod_remarks:c('.video-info-itemtitle:contains("\u5907\u6CE8")').next(".video-info-item").first().text().trim()||""};c(".video-info-itemtitle").each((d,f)=>{let p=c(f).text(),h=c(f).next().find("a").map((m,g)=>c(g).text().trim()).get().filter(Boolean).join(", ");p.includes("\u5267\u60C5")?u.vod_content=c(f).next().find("p").text().trim():p.includes("\u5BFC\u6F14")?u.vod_director=h.trim():p.includes("\u4E3B\u6F14")&&(u.vod_actor=h.trim())});let x=c(".module-row-info p").map((d,f)=>c(f).text().trim()).get().filter(Boolean),l=await dr(x,t);l&&(u.vod_play_from=l.froms,u.vod_play_url=l.urls,u.vod_links=l.links),Gkn({detail_url:`${n}${a}`,html:o,parsed:{vod_name:u.vod_name||"",vod_pic:u.vod_pic||"",vod_content:u.vod_content||"",panUrls:Array.isArray(x)?x:[]}}),s.push(u)}catch(o){console.error("duoduo detail fetch failed",a,o)}return{list:s}}async function Jkn(t,e){let r=await RX(t.server),n=lOe(r),i=t.body.page,s=t.body.wd,a=parseInt(i,10);(!a||a<1)&&(a=1);let o=encodeURIComponent(s||""),c=[`${n}/index.php/vod/search/page/${a}/wd/${o}.html`,`${n}/index.php/vod/search/wd/${o}.html`,`${n}/index.php/vod/search.html?wd=${o}&page=${a}`];for(let u of c)try{let x=await xOe(u),l=lt(x),d=l(".module-search-item").map((f,p)=>{let h=l(p).find(".video-serial"),m=l(p).find(".module-item-pic > img");return{vod_id:h.attr("href"),vod_name:h.attr("title"),vod_pic:m.attr("data-src")||m.attr("src"),vod_remarks:h.text()}}).get().filter(f=>f.vod_id&&f.vod_name);if(d.length>0)return{page:a,pagecount:d.length<10?a:a+1,list:d}}catch{}return{page:a,pagecount:a,list:[]}}var UFt={meta:{key:"duoduo",name:"\u300C\u76D8\u300D\u591A\u591A",type:3},api:async t=>{t.post("/init",br),t.post("/home",Ykn),t.post("/category",Kkn),t.post("/detail",Wkn),t.post("/play",pr),t.post("/search",Jkn),t.get("/test",LFt),t.get("/proxy/:site/:what/:flag/:shareId/:fileId/:end",fr)},check:RX};var uF=He(Ex(),1),t_r=He(Wg(),1);var U3r=He(require("http"),1);var g9=He(require("fs"),1),r2=He(require("path"),1);var $Ft=He(require("os"),1),Xkn=t=>{if(!t)return!1;let e=typeof t.family=="string"?t.family:String(t.family||"");return e==="IPv4"||e==="4"},Zkn=t=>{let e=String(t||"").trim();return/^\d{1,3}(\.\d{1,3}){3}$/.test(e)?e.split(".").every(r=>{let n=Number(r);return Number.isInteger(n)&&n>=0&&n<=255}):!1},eBn=t=>/^192\.168\./.test(t)||/^10\./.test(t)||/^172\.(1[6-9]|2\d|3[0-1])\./.test(t),dOe=t=>/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(t),tBn=t=>{let e=String(t||"").trim();return/^0\./.test(e)||/^127\./.test(e)||/^169\.254\./.test(e)||/^192\.0\.0\./.test(e)||/^192\.0\.2\./.test(e)||/^198\.18\./.test(e)||/^198\.19\./.test(e)||/^198\.51\.100\./.test(e)||/^203\.0\.113\./.test(e)||/^22[4-9]\./.test(e)||/^23\d\./.test(e)||/^24\d\./.test(e)||/^25[0-5]\./.test(e)},fOe=(t="")=>/(rmnet|ccmni|pdp|wwan|cell|mobile|clat|v4-rmnet)/i.test(String(t||"")),rBn=(t="")=>/(wlan|wi-?fi|eth|en\d|lan|bridge)/i.test(String(t||"")),pOe=(t="")=>/(virtual|veth|vethernet|vmware|vbox|hyper-v|docker|podman|br-|wsl|utun|tun|tap|tailscale|zerotier|wireguard|wg|clash|mihomo|loopback|pseudo)/i.test(String(t||"")),nBn=t=>{let e=0;return/^192\.168\./.test(t.ip)?e+=300:/^172\.(1[6-9]|2\d|3[0-1])\./.test(t.ip)?e+=260:/^10\./.test(t.ip)?e+=220:dOe(t.ip)||(e+=180),rBn(t.name)&&(e+=80),fOe(t.name)&&(e-=320),pOe(t.name)&&(e-=260),dOe(t.ip)&&(e-=220),e},U7=function(){let t=String(process.env.CATPAW_HOST_IP||process.env.HOST_IP||"").trim();if(Zkn(t))return t;let e=$Ft.default.networkInterfaces()||{},r=[];Object.entries(e).forEach(([a,o])=>{Array.isArray(o)&&o.forEach(c=>{if(!Xkn(c)||c.internal)return;let u=String(c.address||"").trim();!u||u.startsWith("169.254.")||tBn(u)||r.push({ip:u,name:String(a||"")})})});let n=r.map(a=>({...a,score:nBn(a)})).sort((a,o)=>o.score-a.score),i=n.find(a=>{let o=fOe(a.name),c=pOe(a.name);return!o&&!c&&!dOe(a.ip)});if(i)return i.ip;let s=n.find(a=>eBn(a.ip)&&!fOe(a.name)&&!pOe(a.name));return s?s.ip:"127.0.0.1"};qt();Br();Yt();wE();bi();qt();Yt();Br();pf();UFe();function cii(t){let r=new Array(t.length),n=0,i=null;for(let s=0;s<t.length;s++){let a=Math.round(t[s]*1e3);(i===null||a-i>10)&&(n+=1),i=a,r[s]=`point-${n}`}return r}function uii(t,e,r=!1){let n=t.map(o=>({danmu:o,time:o.t!==void 0?o.t:parseFloat(o.p.split(",")[0])}));if(e===0&&(n.sort((o,c)=>o.time-c.time),!r))return n.map(({danmu:o,time:c})=>({...o,t:c}));let i=e===0?cii(n.map(o=>o.time)):null,s=n.reduce((o,{danmu:c,time:u},x)=>{let l=e===0?i[x]:Math.floor(u/(e*60));return o[l]||(o[l]=[]),o[l].push({...c,t:u}),o},{});return Object.keys(s).map(o=>{let u=s[o].reduce((x,l)=>{let d=l.m.split(" X")[0].trim();if(x[d]||(x[d]={count:0,earliestT:l.t,cid:l.cid,p:l.p,like:0,color_v2:l.color_v2,sources:new Set}),x[d].count+=1,x[d].earliestT=Math.min(x[d].earliestT,l.t),x[d].color_v2===void 0&&l.color_v2!==void 0&&(x[d].color_v2=l.color_v2),x[d].like+=l.like!==void 0?l.like:0,l.p){let f=l.p.match(/\[([^\]]*)\]$/);f&&f[1]&&f[1].split(/[&＆]/).forEach(p=>{p.trim()&&x[d].sources.add(p.trim())})}return x},{});return Object.keys(u).map(x=>{let l=u[x],d=Math.max(1,l.sources.size),f=Math.round(l.count/d);f<1&&(f=1);let p=Array.from(l.sources).join("\uFF06"),h=l.p.replace(/\[([^\]]*)\]$/,`[${p}]`);return{cid:l.cid,p:h,m:f>1?`${x}\u200Ax\u200A${f}`:x,t:l.earliestT,like:l.like,...l.color_v2!==void 0?{color_v2:l.color_v2}:{}}})}).flat().sort((o,c)=>o.t-c.t)}function xii(t){if(!L.likeSwitch)return t;let e=new Set(["[hanjutv]","[sohu]","[bilibili1]","[migu]"]);return t.map(r=>{if(!r.like||r.like<5)return r;let n=r.p.match(/,(\[[^\]]+\])$/)?.[1]||"",a=n.includes("\u97E9\u5C0F\u5708")||n.includes("\u6781\u901F\u7248")||e.has(n)?100:1e3,o=r.like>=a?"\u{1F525}":"\uFE0F\u2661",c;r.like>=1e4?c=(r.like/1e4).toFixed(1)+"w":r.like>=1e3?c=(r.like/1e3).toFixed(1)+"k":c=r.like.toString();let u=`\u200A${o}${c}`,x=r.m+u,{like:l,...d}=r;return{...d,m:x}})}function lii(t,e){if(e===0)return t;let r=e*1e3,n=t.length;if(n<=r)return t;let i=n/r,s=[];for(let a=0;a<r;a++){let o=Math.floor(a*i);s.push(t[o])}return s}function Vyr(t){return t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}function dii(t){if(!t||typeof t!="string")return[];let e=t.replace(/，/g,","),r=a=>{let o=a+1;for(;o<e.length;){if(e[o]==="\\"){o+=2;continue}if(e[o]==="/"){let u=e.slice(o+1).match(/^([a-z]*)(\s*)(?:,|$)/);if(u)return o+1+u[1].length+u[2].length}o++}return-1},n=[],i="",s=0;for(;s<e.length;){let a=e[s];if(a==="/"){let o=r(s);if(o!==-1){i+=e.slice(s,o),s=o;continue}i+=a,s++;continue}if(a===","){n.push(i),i="",s++;continue}i+=a,s++}return i.trim()!==""&&n.push(i),n.map(a=>a.trim()).filter(a=>a!=="")}function fii(t){let e=t.match(/^\/([\s\S]+)\/([a-z]*)$/);if(e)try{return new RegExp(e[1],e[2].replace(/[gy]/g,""))}catch(r){return T("warn",`[system] [danmu] \u65E0\u6548\u7684\u5C4F\u853D\u8BCD\u6B63\u5219(\u5DF2\u6309\u5B57\u9762\u91CF\u5904\u7406): ${t}`,r?.message||r),new RegExp(Vyr(t))}return new RegExp(Vyr(t))}function pii(t,e,r){let n=i=>Math.round((t>>i&255)+((e>>i&255)-(t>>i&255))*r);return n(16)<<16|n(8)<<8|n(0)}var Gyr={bilibili:"16478873,3389695",sweet:"16739211,10639871",cyber:"65415,6352895",sunset:"16754470,16732754",ocean:"3027346,1835007",mint:"4450683,3733975",rainbow:"16711680,16753920,16776960,65280,65535,255,8388863"};function hii(t){let e=String(t||"").trim().toLowerCase();return e&&Object.prototype.hasOwnProperty.call(Gyr,e)?Gyr[e]:t}function mii(t){let e=String(t||"").split(",").map(n=>parseInt(n.trim(),10)).filter(n=>!isNaN(n)&&n>=0&&n<=16777215);if(e.length===0)return null;if(e.length===1)return()=>e[0];let r=e.length-1;return n=>{let i=Math.min(Math.max(n,0),1)*r,s=Math.min(Math.floor(i),r-1);return pii(e[s],e[s+1],i-s)}}function m$(t,e){let r=[],n=1,i=new Set,s=0,a=[];if(typeof t=="string")a=[...t.matchAll(/<d p="([^"]+)">([^<]+)<\/d>/g)].map(y=>({p:y[1],m:y[2]}));else if(t&&Array.isArray(t.danmuku)){let y={right:1,top:4,bottom:5},b=A=>A?parseInt(A.replace("#",""),16):16777215;a=t.danmuku.map(A=>({timepoint:A[0],ct:y[A[1]]!==void 0?y[A[1]]:1,color:b(A[2]),content:A[4]}))}else Array.isArray(t)&&(a=t);if(!a.length)return[];for(let y of a){let b,A,_,I,C;if("progress"in y&&"mode"in y&&"content"in y)_=(y.progress/1e3).toFixed(2),I=y.mode||1,C=y.color||16777215,A=y.content;else if("timepoint"in y)_=parseFloat(y.timepoint).toFixed(2),I=y.ct||0,C=y.color||16777215,A=y.content;else{if(!("p"in y))continue;let D=y.p.split(",");_=parseFloat(D[0]).toFixed(2),I=D[1]||0,D.length===4?C=D[2]||16777215:D.length>=8?C=D[3]||16777215:C=D[3]||D[2]||16777215,A=y.m}let w=y._sourceLabel||e;y.realTimeSource&&!w.includes(y.realTimeSource)&&(w=`${w}\uFF06${y.realTimeSource}`),i.add(w),b=[_,I,C,`[${w}]`].join(",");let R={p:b,m:A,cid:n++,like:y?.like};y.color_v2&&(R.color_v2=y.color_v2,s++),r.push(R)}s>0&&T("info",`[system] [danmu] [danmu convert] \u900F\u4F20\u4E86 ${s} \u6761\u6E90\u6E10\u53D8\u8272\u5F39\u5E55\uFF08color_v2\uFF09`);let o=L.danmuSimplifiedTraditional==="simplified"?Ni:L.danmuSimplifiedTraditional==="traditional"?fM:null;if(o){r=r.map(b=>({...b,m:typeof b.m=="string"?o(b.m):b.m}));let y=L.danmuSimplifiedTraditional==="simplified"?"\u7B80\u4F53\u5B57":"\u7E41\u4F53\u5B57";T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${r.length} \u6761\u5F39\u5E55\u4E3A${y}`)}let u=dii(L.blockedWords).map(fii);u.length===0?L.blockedWords&&L.blockedWords.trim()!==""?T("warn",`[system] [danmu] [blocked-words] \u274C \u5DF2\u914D\u7F6E\u5C4F\u853D\u8BCD\u4F46\u672A\u89E3\u6790\u51FA\u6709\u6548\u89C4\u5219\uFF0C\u672C\u6B21\u4E0D\u4F1A\u8FC7\u6EE4\u4EFB\u4F55\u5F39\u5E55\uFF01\u539F\u59CB\u914D\u7F6E: ${JSON.stringify(L.blockedWords)}`):T("info","[system] [danmu] [blocked-words] \u672A\u914D\u7F6E\u5C4F\u853D\u8BCD(BLOCKED_WORDS \u4E3A\u7A7A)\uFF0C\u8DF3\u8FC7\u8FC7\u6EE4"):T("info",`[system] [danmu] [blocked-words] \u89C4\u5219\u89E3\u6790\u6210\u529F: \u5171 ${u.length} \u6761 [ ${u.map(y=>y.toString()).join(" , ")} ]`);let x=new Array(u.length).fill(0),l=[],d=r.filter(y=>{for(let b=0;b<u.length;b++)if(u[b].test(y.m))return x[b]++,l.length<3&&l.push(`\u300C${String(y.m).slice(0,30)}\u300D\u2190 ${u[b].toString()}`),!1;return!0}),f=r.length-d.length;if(u.length>0)if(f>0){let y=u.map((b,A)=>({rule:b.toString(),count:x[A]})).filter(b=>b.count>0).map(b=>`${b.rule} \xD7${b.count}`).join(", ");T("info",`[system] [danmu] [blocked-words] \u2705 \u5C4F\u853D\u8BCD\u5DF2\u751F\u6548: \u62E6\u622A ${f}/${r.length} \u6761\u5F39\u5E55${y?`\uFF0C\u547D\u4E2D\u660E\u7EC6: ${y}`:""}`),l.length&&T("info",`[system] [danmu] [blocked-words] \u62E6\u622A\u793A\u4F8B(\u6700\u591A3\u6761): ${l.join(" | ")}`)}else T("info",`[system] [danmu] [blocked-words] \u26A0\uFE0F \u89C4\u5219\u5DF2\u52A0\u8F7D(${u.length} \u6761)\u4F46\u672C\u96C6\u5F39\u5E55\u65E0\u547D\u4E2D`);let p=i.size>1;T("info",`[system] [danmu] \u53BB\u91CD\u5206\u949F\u6570: ${L.groupMinute}\uFF0C\u6765\u6E90\u6807\u7B7E ${i.size} \u79CD`);let h=uii(d,L.groupMinute,p),m=xii(h),g=lii(m,L.danmuLimit);if(L.convertTopBottomToScroll||L.convertColor==="white"||L.convertColor==="color"){let y=0,b=0,A=0,_=L.convertColor==="color"?mii(hii(L.gradientColors)):null,I=Math.min(Math.max(L.gradientChance||0,0),100)/100;g=g.map(C=>{let w=C.p.split(",");if(w.length<3)return C;let R=parseInt(w[1],10),D=parseInt(w[2],10),P=!1;L.convertTopBottomToScroll&&(R===4||R===5)&&(y++,R=1,P=!0),L.convertColor==="white"&&D!==16777215&&(b++,D=16777215,P=!0);let O=(typeof L.colorPool=="string"?L.colorPool:"").split(",").map(G=>parseInt(G.trim(),10)).filter(G=>!isNaN(G)&&G>=0&&G<=16777215),$=O.length>0?O:[16777215],q=$[Math.floor(Math.random()*$.length)];if(L.convertColor==="color"&&D===16777215&&C.color_v2===void 0){let G=q;if(_&&Math.random()<I){let z=parseFloat(w[0])||0;G=_(z%60/60),A++}D!==G&&(b++,D=G,P=!0)}if(P){let G=[w[0],R,D,...w.slice(3)].join(",");return{...C,p:G}}return C}),y>0&&T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${y} \u6761\u9876\u90E8/\u5E95\u90E8\u5F39\u5E55\u4E3A\u6D6E\u52A8\u5F39\u5E55`),b>0&&T("info",`[system] [danmu] [danmu convert] \u8F6C\u6362\u4E86 ${b} \u6761\u5F39\u5E55\u989C\u8272\uFF08\u5176\u4E2D\u6E10\u53D8\u8272\u5F39\u5E55 ${A} \u6761\uFF09`)}return T("info",`[system] [danmu] danmus_original: ${r.length}`),T("info",`[system] [danmu] danmus_filter: ${d.length}`),T("info",`[system] [danmu] danmus_group: ${h.length}`),T("info",`[system] [danmu] danmus_limit: ${g.length}`),T("info","[system] [danmu] Top 5 danmus:",JSON.stringify(g.slice(0,5),null,2)),g}function iZe(t){return typeof t.r!="number"||t.r<0||t.r>255||typeof t.g!="number"||t.g<0||t.g>255||typeof t.b!="number"||t.b<0||t.b>255?-1:t.r*256*256+t.g*256+t.b}function z8(t){return typeof t!="string"||t.length!==6||!/^[0-9A-Fa-f]{6}$/.test(t)?16777215:parseInt(t,16)}function gii(t){let e=`<?xml version="1.0" ?>
 `;e+=`<i>
 `;let r=t.comments||[];if(Array.isArray(r))for(let n of r){let i=bii(n);e+='    <d p="'+Aii(i)+'">'+_ii(n.m)+`</d>
 `}return e+="</i>",e}function yii(){let e=(Date.now()%1e8).toString().padStart(8,"0"),r=Math.floor(Math.random()*1e3).toString().padStart(3,"0");return e+r}function bii(t){let e=t.p.split(","),n=(parseFloat(e[0])||0).toFixed(1),i=e[1]||"1",s="25",a=e[2]||"16777215",o="1751533608",c="0",u="0",x=yii();return`${n},${i},${s},${a},${o},${c},${u},${x}`}function Aii(t){return t?String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;"):""}function _ii(t){return t?String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"):""}function K1(t,e){let r=e||L.danmuOutputFormat;if(r=r.toLowerCase(),T("info",`[system] [danmu] [format] Using format: ${r}`),r==="xml")try{let i=gii(t);return jqe(i)}catch(i){return T("error",`[system] [danmu] Failed to convert to XML: ${i.message}`),Ue(t)}else if(r==="json")return Ue(t);let n=YWt(t,r);return n?.type==="json"?Ue(n.data):n?.type==="xml"?jqe(n.data):n?.type==="binary"?ter(n.data,n.filename):Ue(t)}Br();Yt();var Qyr=3,g$="max_tokens",Yyr="max_completion_tokens",zyr=new Map;function Eii(t,e){return`${t}|${e}`}function y$(t){return!t||typeof t!="object"||!t.error?null:t.error}function vii(t){let e=y$(t);return e?typeof e=="string"?e:e.message||"":""}function Kyr(t){let e=y$(t);return e?typeof e=="string"?e.toLowerCase():[e.message,e.code,e.param].filter(Boolean).join(" ").toLowerCase():""}function Iii(t,e){let r=y$(t);if(!r)return!1;if(typeof r=="object"&&r.param===e)return!0;let n=Kyr(t);return e===g$?n.includes(Yyr)||n.includes(g$)&&/unsupported|not supported|invalid|unknown/.test(n):/max_completion_tokens.*(unsupported|not supported|invalid|unknown)/.test(n)||/(unsupported|not supported|invalid|unknown).*max_completion_tokens/.test(n)}function Sii(t){let e=y$(t);if(!e)return!1;if(typeof e=="object"&&e.param==="temperature")return!0;let r=Kyr(t);return r.includes("temperature")&&/unsupported|not supported|invalid|unknown|only the default/.test(r)}function wii({model:t,messages:e,tokenParam:r,maxTokens:n,temperature:i,includeTemperature:s,thinking:a}){let o={model:t,messages:e,stream:!1};return o[r]=n,s&&(o.temperature=i),a!==void 0&&/deepseek/i.test(t)&&(o.thinking={type:a?"enabled":"disabled"}),o}var W1=class{constructor({apiKey:e,baseURL:r="https://api.openai.com/v1",model:n="gpt-4o",systemPrompt:i=""}){this.apiKey=e,this.baseURL=r.replace(/\/$/,""),this.model=n,this.systemPrompt=i}async chat(e,r={}){let n=r.model||this.model,i=r.maxTokens??8192,s=r.temperature??0,a=r.thinking,o=Eii(this.baseURL,n),c=zyr.get(o),u=c?.tokenParam||g$,x=!c?.omitTemperature,l=!1,d=!1;for(let f=0;f<Qyr;f++){let p=wii({model:n,messages:e,tokenParam:u,maxTokens:i,temperature:s,includeTemperature:x,thinking:a}),h=await ln(`${this.baseURL}/chat/completions`,JSON.stringify(p),{headers:{"Content-Type":"application/json",Authorization:`Bearer ${this.apiKey}`},timeout:6e4,validStatusCodes:[400,422]}),m=h.data;if(y$(m)||h.status>=400){if(!l&&Iii(m,u)){let _=u===g$?Yyr:g$;T("info",`[system] [ai] \u6A21\u578B ${n} \u4E0D\u652F\u6301 ${u}\uFF0C\u6539\u7528 ${_} \u91CD\u8BD5`),u=_,l=!0;continue}if(x&&!d&&Sii(m)){T("info",`[system] [ai] \u6A21\u578B ${n} \u4E0D\u652F\u6301\u81EA\u5B9A\u4E49 temperature\uFF0C\u79FB\u9664\u8BE5\u53C2\u6570\u540E\u91CD\u8BD5`),x=!1,d=!0;continue}let A=vii(m)||(typeof m=="string"?m:"Unknown error");throw new Error(`AI API error ${h.status}: ${A}`)}let y=m?.choices?.[0],b=y?.message?.content;if(typeof b!="string"||!b.trim()){let A=y?.finish_reason||"unknown",_=m?.usage?.completion_tokens??"unknown",I=m?.usage?.completion_tokens_details?.reasoning_tokens??"unknown",C=new Error(`AI returned empty final content (finish_reason=${A}, completion_tokens=${_}, reasoning_tokens=${I})`);throw C.code="AI_EMPTY_RESPONSE",C}return zyr.set(o,{tokenParam:u,omitTemperature:!x}),b}throw new Error(`AI API error: failed after ${Qyr} attempts`)}async ask(e,r={}){let n=[];return this.systemPrompt&&n.push({role:"system",content:this.systemPrompt}),n.push({role:"user",content:e}),this.chat(n,r)}session(e={}){let r=[],n=this.chat.bind(this),i=this.systemPrompt;return i&&r.push({role:"system",content:i}),{async send(s){r.push({role:"user",content:s});let a=await n(r,e);return r.push({role:"assistant",content:a}),a},clear(){r.length=0,i&&r.push({role:"system",content:i})},getHistory(){return[...r]}}}async verify(){try{return{ok:!0,reply:await this.ask("Reply with OK only.",{maxTokens:128,thinking:!1})}}catch(e){return{ok:!1,error:e.message}}}};qt();Br();Yt();pf();wE();f$();bi();e8();Jte();Zte();qt();Yt();Zte();qt();Br();Yt();var Cii=5e3,Tii=2*1024*1024,Rii=600*1e3,b$=5,Nii=60*1e3,Dii=5,Pii=30,Wyr=480*60*1e3,Jyr=1440*60*1e3;function aie(t,e="\u8FDC\u7A0B\u6620\u5C04\u8868"){let r=String(t||"").trim();if(!r)return"";let n=r.match(/^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/blob\/(.+)$/i);n&&(r=`https://raw.githubusercontent.com/${n[1]}/${n[2]}/${n[3]}`);let i=r.match(/^https?:\/\/gist\.github\.com\/([^/\s]+)\/([^/\s?#]+)\/?$/i);i&&(r=`https://gist.githubusercontent.com/${i[1]}/${i[2]}/raw`);let s;try{s=new URL(r)}catch{throw new Error(`${e} \u5FC5\u987B\u662F\u6709\u6548\u7684 HTTP/HTTPS \u5730\u5740`)}if(s.protocol!=="http:"&&s.protocol!=="https:")throw new Error(`${e} \u4EC5\u652F\u6301 HTTP/HTTPS \u5730\u5740`);return s.toString()}function Xyr(t=new Date){let e=t.getTime(),r=new Date(e+Wyr),n=Date.UTC(r.getUTCFullYear(),r.getUTCMonth(),r.getUTCDate(),Dii,Pii)-Wyr;return n<=e&&(n+=Jyr),n-e}function sie(){return L.deployPlatform==="node"||L.deployPlatform==="huggingface"}function Oii(t){return typeof Buffer<"u"&&typeof Buffer.byteLength=="function"?Buffer.byteLength(t,"utf8"):t.length}async function kii(t,e,r){try{await t.rename(e,r)}catch(n){if(!["EEXIST","EPERM"].includes(n?.code))throw n;await t.rm(r,{force:!0}),await t.rename(e,r)}}function oie({name:t,cacheFileName:e,urlLabel:r,getRawUrl:n,parseText:i,activate:s,reset:a,initialLoadMode:o="blocking",loadDiskOnServerless:c=!1,refreshStaleCache:u=!1,saveDiskOnServerless:x=!1}){let l={configuredUrl:"",diskAttempted:!1,activeCount:0,nextInitialRetryAt:0,schedulerTimer:null,fetches:new Map};function d(D,P){T(D,`[system] [${t}] ${P}`)}function f(){l.schedulerTimer&&clearTimeout(l.schedulerTimer),l.schedulerTimer=null}function p(D){return l.configuredUrl===D?!1:(f(),l.configuredUrl=D,l.diskAttempted=!1,l.activeCount=0,l.nextInitialRetryAt=0,a(),!0)}function h(){return aie(n(),r)}async function m(){if(typeof process>"u"||typeof process.cwd!="function")return null;let{default:D}=await import("node:path"),P=D.join(process.cwd(),".cache");return{dir:P,file:D.join(P,e)}}async function g(D,P){if(!sie()&&!x)return;let k="";try{let O=await m();if(!O)return;let{default:$}=await import("node:fs/promises");await $.mkdir(O.dir,{recursive:!0});let q=`${process.pid||"current"}.${Date.now()}.${Math.random().toString(36).slice(2,8)}.tmp`;k=`${O.file}.${q}`,await $.writeFile(k,JSON.stringify({url:D,text:P,fetchedAt:Date.now()}),"utf8"),await kii($,k,O.file),k=""}catch(O){d("warn",`\u5199\u5165\u78C1\u76D8\u7F13\u5B58\u5931\u8D25\uFF08\u5F53\u524D\u5185\u5B58\u89C4\u5219\u4ECD\u6709\u6548\uFF09: ${O?.message||O}`);try{let{default:$}=await import("node:fs/promises");k&&await $.unlink(k)}catch{}}}async function y(D){if(l.diskAttempted||(l.diskAttempted=!0,!sie()&&!c))return!1;try{let P=await m();if(!P)return!1;let{default:k}=await import("node:fs/promises"),O=JSON.parse(await k.readFile(P.file,"utf8"));if(O.url!==D||typeof O.text!="string")return!1;let $=i(O.text);return!$?.count||l.configuredUrl!==D?!1:(s(D,$.value),l.activeCount=$.count,d("info",`\u5DF2\u52A0\u8F7D\u672C\u5730\u7F13\u5B58: ${$.count} \u6761\u89C4\u5219`),u&&Number.isFinite(O.fetchedAt)&&Date.now()-O.fetchedAt>Jyr&&A(D,"\u7F13\u5B58\u5DF2\u8D85\u8FC7 24 \u5C0F\u65F6").catch(q=>{d("warn",`\u7F13\u5B58\u5237\u65B0\u5931\u8D25\uFF0C\u7EE7\u7EED\u4F7F\u7528\u78C1\u76D8\u7F13\u5B58: ${q?.message||q}`)}),!0)}catch{return!1}}async function b(D){let P=await Fe(D,{timeout:Cii,retries:0}),k=typeof P?.data=="string"?P.data:P?.data==null?"":String(P.data);if(!k.trim())throw new Error("\u8FDC\u7A0B\u6620\u5C04\u8868\u5185\u5BB9\u4E3A\u7A7A");if(Oii(k)>Tii)throw new Error("\u8FDC\u7A0B\u6620\u5C04\u8868\u8D85\u8FC7 2 MB \u9650\u5236");return k}function A(D,P){let k=l.fetches.get(D);if(k)return k;let O=(async()=>{d("info",`${P}: ${D}`);let $=await b(D),q=i($);if(!q?.count)throw new Error("\u8FDC\u7A0B\u6620\u5C04\u8868\u672A\u89E3\u6790\u5230\u6709\u6548\u89C4\u5219");if(l.configuredUrl!==D)throw new Error("\u914D\u7F6E\u5730\u5740\u5DF2\u53D8\u5316\uFF0C\u5FFD\u7565\u65E7\u4E0B\u8F7D\u7ED3\u679C");return s(D,q.value),l.activeCount=q.count,await g(D,$),d("info",`\u66F4\u65B0\u6210\u529F: ${q.count} \u6761\u89C4\u5219`),q.count})().finally(()=>{l.fetches.get(D)===O&&l.fetches.delete(D)});return l.fetches.set(D,O),O}async function _(D,P){for(let k=1;k<=b$;k++){if(l.configuredUrl!==D)return!1;try{return await A(D,`${P}\uFF0C\u5C1D\u8BD5 ${k}/${b$}`),!0}catch(O){d("warn",`\u5C1D\u8BD5 ${k}/${b$} \u5931\u8D25: ${O?.message||O}`),k<b$&&await new Promise($=>setTimeout($,Nii))}}return d("error",`\u8FDE\u7EED ${b$} \u6B21\u66F4\u65B0\u5931\u8D25\uFF0C\u7EE7\u7EED\u4F7F\u7528\u65E7\u7F13\u5B58`),!1}function I(D){!sie()||!D||l.schedulerTimer||(l.schedulerTimer=setTimeout(async()=>{l.schedulerTimer=null,await _(D,"\u5317\u4EAC\u65F6\u95F4 05:30 \u5B9A\u65F6\u66F4\u65B0"),l.configuredUrl===D&&I(D)},Xyr()),typeof l.schedulerTimer?.unref=="function"&&l.schedulerTimer.unref())}async function C(){let D;try{D=h()}catch(P){return p(""),{success:!1,count:l.activeCount,errorMessage:P.message,status:400}}if(!D)return p(""),{success:!1,count:0,errorMessage:`\u672A\u914D\u7F6E ${r}`,status:400};if(p(D),l.fetches.has(D))return{success:!1,count:l.activeCount,errorMessage:"\u8FDC\u7A0B\u6620\u5C04\u8868\u66F4\u65B0\u4EFB\u52A1\u6B63\u5728\u8FDB\u884C\u4E2D",status:409};try{let P=await A(D,"\u7BA1\u7406\u5458\u624B\u52A8\u66F4\u65B0");return I(D),{success:!0,count:P,status:200}}catch(P){return d("error",`\u7BA1\u7406\u5458\u624B\u52A8\u66F4\u65B0\u5931\u8D25: ${P?.message||P}`),{success:!1,count:l.activeCount,errorMessage:P?.message||String(P),status:502}}}async function w({waitForInitial:D=o==="blocking"}={}){let P;try{P=h()}catch(O){p(""),d("warn",O.message);return}if(p(P),!P){a();return}if(sie()?(await y(P),I(P)):c&&await y(P),l.activeCount>0||Date.now()<l.nextInitialRetryAt)return;let k=l.fetches.get(P);k||(k=A(P,"\u9996\u6B21\u521D\u59CB\u5316").catch(O=>(l.nextInitialRetryAt=Date.now()+Rii,d("warn",`\u9996\u6B21\u521D\u59CB\u5316\u5931\u8D25\uFF0C\u5F53\u524D\u8BF7\u6C42\u7EE7\u7EED\u4F7F\u7528\u672C\u673A\u89C4\u5219: ${O?.message||O}`),0))),D?await k:k.catch(()=>{})}function R(){p(""),l.activeCount=0,a()}return{ensure:w,refreshNow:C,resetForTests:R}}var j0={activeUrl:"",rules:[],localRulesRef:null,remoteRulesRef:null,mergedRules:[]};function Bii(){j0.activeUrl="",j0.rules=[],j0.localRulesRef=null,j0.remoteRulesRef=null,j0.mergedRules=[]}function Mii(t){try{return aie(t,"AUTO_MATCH_MAPPING_TABLE_URL")}catch{return""}}function Lii(t,e=L.allowedPlatforms){let r=String(t||"").replace(/\r/g,"").replace(/－>|—>|–>/g,"->").split(`
@@ -33746,7 +33747,7 @@ function dshBundledWebSend(entry,name,reply){const a=dshFastAsset(entry,name);if
 var DshWebSyncClient="// Per-app local settings synchronization. Injected before the application scripts.\n(function(){\n 'use strict';\n var cfg=window.__DSH_WEB_SYNC__;if(!cfg)return;\n var storage;try{storage=window.localStorage}catch(e){return}\n var proto=Object.getPrototypeOf(storage),get=proto.getItem,set=proto.setItem,remove=proto.removeItem,key=proto.key;\n function allowed(k){return cfg.app==='music'?/^aq_/.test(k):/^(bbts_|ximalaya_)/.test(k)}\n var queue={},busy=false,timer=null,ready=false,serverValues=Object.assign({},cfg.values||{});\n var marker='__dsh_sync_seed_'+cfg.app;\n function status(message){window.__DSH_WEB_SYNC_STATUS__=message}\n function snapshot(){var out={};for(var i=0;i<storage.length;i++){var k=key.call(storage,i);if(k&&allowed(k))out[k]=get.call(storage,k)}return out}\n var original=snapshot();\n // Server values are authoritative for existing installations. First-use local data can seed an empty server.\n if(cfg.initialized){for(var k in original)if(!Object.prototype.hasOwnProperty.call(serverValues,k))remove.call(storage,k);for(var k in serverValues)if(get.call(storage,k)!==serverValues[k])set.call(storage,k,serverValues[k]);}\n else {for(var k in original)queue[k]=original[k];}\n try{set.call(storage,marker,'1')}catch(e){}\n async function flush(){if(busy||!Object.keys(queue).length)return;busy=true;var changes=queue;queue={};try{var r=await fetch(cfg.endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Local-Web-Token':cfg.token},body:JSON.stringify({changes:changes}),keepalive:JSON.stringify(changes).length<60000});if(!r.ok)throw Error('HTTP '+r.status);var j=await r.json();if(!j.ok)throw Error('save failed');serverValues=j.values;status('已同步到本机')}catch(e){queue=Object.assign(changes,queue);status('同步失败，设置仍保存在当前页面')}finally{busy=false;if(Object.keys(queue).length)timer=setTimeout(flush,2500)}}\n function dirty(k,v){if(!allowed(k))return;queue[k]=v;clearTimeout(timer);timer=setTimeout(flush,250)}\n proto.setItem=function(k,v){var old=get.call(this,k),result=set.call(this,k,v);if(this===storage&&old!==String(v))dirty(String(k),String(v));return result};\n proto.removeItem=function(k){var old=get.call(this,k),result=remove.call(this,k);if(this===storage&&old!==null)dirty(String(k),null);return result};\n var clear=proto.clear;proto.clear=function(){var old=this===storage?snapshot():{};var r=clear.call(this);for(var k in old)dirty(k,null);return r};\n // Refresh before returning to the page. Reload when app state is stale rather than changing storage silently under it.\n var lastCheck=0,checking=false;\n async function refresh(){if(checking||Date.now()-lastCheck<2000)return;lastCheck=Date.now();if(document.visibilityState==='hidden'||busy||Object.keys(queue).length)return;checking=true;try{var r=await fetch(cfg.endpoint,{headers:{'X-Local-Web-Token':cfg.token},credentials:'same-origin',cache:'no-store'});if(!r.ok)return;var j=await r.json();if(JSON.stringify(j.values)!==JSON.stringify(serverValues)){location.reload()}}catch(e){}finally{checking=false}}\n document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')flush();else refresh()});\n window.addEventListener('pagehide',flush);window.addEventListener('focus',refresh);\n window.__DSH_WEB_SYNC_FLUSH__=flush;\n status('本机配置已加载');if(Object.keys(queue).length)flush();\n})();\n";
 // Local entry aliases and per-application settings, separate from cancelled plugin project.
 var DshWebAliasInfo={music:{path:'/Music/',origin:'https://am-4u2.pages.dev/'},audio:{path:'/Book/',origin:'https://ts-agk.pages.dev/'},gn:{path:'/GN/',origin:'https://gn.dshembedded.local/'}};
-var DshWebAppPorts={music:5555,audio:7777,gn:8888};
+var DshWebAppPorts={music:1344,audio:7777,gn:8888};
 function dshWebAppOf(entry){if(entry?.file)return null;const u=String(entry?.url||'');for(const [app,info]of Object.entries(DshWebAliasInfo)){if(u===info.origin)return app;try{const p=new URL(u).pathname;if((p===info.path||p===info.path.slice(0,-1))&&(entry.name===({music:'Apple Music',audio:'Audio Book',gn:'Graphic Novel'})[app]||['127.0.0.1','localhost'].includes(new URL(u).hostname)))return app}catch{}}return null}
 function dshWebOriginal(entry){const app=dshWebAppOf(entry);return app?{...entry,url:DshWebAliasInfo[app].origin}:entry}
 function dshWebLocalOrigin(server){const a=server?.server?.address?.()||server?.address?.()||(typeof ns!=='undefined'?ns?.server?.address?.():null);const port=Number(a?.port);if(!Number.isInteger(port)||port<1)throw Error('本地网页服务尚未监听');return 'http://127.0.0.1:'+port}
@@ -34385,7 +34386,7 @@ module.exports=function createGuanying({http,legacy,parser,createGuangya,account
  async function context(req){return account.context(req)}
  async function resources(req,ref){const c=await context(req),v=parser.normalizeVideoRef(ref);if(!v)throw Error('观影影片ID无效');const key=c.baseUrl+'|'+require('node:crypto').createHash('sha256').update(c.cookie||'').digest('hex').slice(0,12)+'|'+v.dir+'/'+v.id;const hit=cache.get(key);if(hit&&hit.until>Date.now())return hit.value;const raw=await account.request(req,'/res/downurl/'+v.dir+'/'+v.id,{json:true,referer:c.baseUrl+'/'+v.dir+'/'+v.id});if(raw?.code&&![0,200].includes(Number(raw.code)))throw Error(text(raw.msg||raw.message)||'观影资源接口拒绝请求');const value=parser.parseResourceBundle(raw,v);cache.set(key,{until:Date.now()+60000,value});while(cache.size>80)cache.delete(cache.keys().next().value);return value}
  function epTitle(name,i){const n=String(name||'视频').replace(/\.(mp4|mkv|m3u8|ts|webm|mov|avi|flv|wmv|rmvb)$/i,'');const m=/(?:^|[^0-9])(?:S\d{1,2}E|EP|E|第)?\s*(\d{1,4})(?:集|[. _-]|$)/i.exec(n);const num=m?String(Number(m[1])).padStart(2,'0'):String(i+1).padStart(2,'0');return num+'. ▶ '+n;}
-function gy(req){const db=req.server.db;if(!gyByDb.has(db))gyByDb.set(db,createGuangya({server:req.server}));return gyByDb.get(db)}
+function gy(req){const db=req.server.db;if(!gyByDb.has(db))gyByDb.set(db,globalThis.__MAG_GY_ALIGN?globalThis.__MAG_GY_ALIGN(createGuangya({server:req.server}),req.server):createGuangya({server:req.server}));return gyByDb.get(db)}
  async function magnetEnabled(req){return (await req.server.db.getObjectDefault('/guanying',{})).magnet===true}
  async function requireMagnet(req){if(!await magnetEnabled(req))throw Object.assign(Error('磁力已关闭，请在观影铅笔设置开启'),{statusCode:403})}
  function mapPosters(req,result){for(const row of result?.list||[]){const v=legacy.video(row.vod_id)||parser.normalizeVideoRef(row.vod_id);if(v)row.vod_pic=pic(req,v)}return result}
@@ -34608,41 +34609,131 @@ var wexFast=(function(){
    删除方法：整段删掉到 “ISO/原盘播放优化 end” 为止即可；
    wexFreeSitesBuild 内的 PROXY 取不到本模块时会退回直链播放，功能不受影响。 */
 try{console.log("[tmnIso] loaded "+new Date().toISOString())}catch(_b){}var wexIso=(function(){
-  var _isoHttps=require("node:https"),_isoHttp=require("node:http");
+  /* ===== 播放调参（改这里就够，网络差可把 sock 提到 12、work 提到 4）===== */
+  var _WEX={sock:12,gate:20,look:5,work:4};
+  /* ===== 严格 UDF 解析兜底（自包含，不依赖模块内部其它作用域） =====
+     文件内置的 UDF 解析器 VNn 按规范校验分区表/元数据分区/Content-Range，这里把它当成
+     wexIso 宽松解析失败后的兜底：拿不到严格解析器(或它拒绝该 ISO)时返回 null，不影响原有流程。 */
+  function __wexRange(url,off,len,_hm){
+    return new Promise(function(resolve){
+      try{
+        var m=/^(https?):\/\/([^/:]+)(?::(\d+))?(.*)$/i.exec(String(url||""));
+        if(!m)return resolve(Buffer.alloc(0));
+        var isH=m[1].toLowerCase()==="http",mod=isH?_http:_https;
+        var h=Object.assign({"User-Agent":"Mozilla/5.0","Accept":"*/*","Accept-Encoding":"identity"},_hm||{},{Range:"bytes="+off+"-"+(off+Math.max(1,len|0)-1)});
+        var buf=[],got=0;
+        var req=mod.request({hostname:m[2],port:m[3]||(isH?80:443),path:m[4]||"/",method:"GET",headers:h,timeout:20000,rejectUnauthorized:false,agent:false,family:4},function(res){
+          if(res.statusCode!==200&&res.statusCode!==206){res.resume();return resolve(Buffer.alloc(0))}
+          res.on("data",function(c){if(got<len){var t=Math.min(c.length,len-got);buf.push(t===c.length?c:c.slice(0,t))}got+=c.length});
+          res.on("end",function(){resolve(Buffer.concat(buf))});
+          res.on("error",function(){resolve(Buffer.alloc(0))});
+        });
+        req.on("timeout",function(){req.destroy();resolve(Buffer.alloc(0))});
+        req.on("error",function(){resolve(Buffer.alloc(0))});
+        req.end();
+      }catch(_){resolve(Buffer.alloc(0))}
+    });
+  }
+  function __wexTotal(url,_hm){
+    return new Promise(function(resolve){
+      try{
+        var m=/^(https?):\/\/([^/:]+)(?::(\d+))?(.*)$/i.exec(String(url||""));
+        if(!m)return resolve(0);
+        var isH=m[1].toLowerCase()==="http",mod=isH?_http:_https;
+        var h=Object.assign({"User-Agent":"Mozilla/5.0","Accept-Encoding":"identity"},_hm||{},{Range:"bytes=0-0"});
+        var req=mod.request({hostname:m[2],port:m[3]||(isH?80:443),path:m[4]||"/",method:"GET",headers:h,timeout:20000,rejectUnauthorized:false,agent:false,family:4},function(res){
+          var cr=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(res.headers["content-range"]||""));
+          res.resume();
+          res.on("end",function(){resolve(cr&&Number(cr[1])===0?Number(cr[3]):0)});
+        });
+        req.on("timeout",function(){req.destroy();resolve(0)});
+        req.on("error",function(){resolve(0)});
+        req.end();
+      }catch(_){resolve(0)}
+    });
+  }
+  async function strictFallback(url,_hm){
+    try{
+      if(!globalThis.tmnUdfParse)return null;
+      var total=await __wexTotal(url,_hm);
+      if(!total)return null;
+      var r2=await globalThis.tmnUdfParse(function(off,len){return __wexRange(url,off,len,_hm)},total);
+      if(!r2||!r2.length||!Number.isSafeInteger(r2.offset))return null;
+      globalThis.__wexLastDiag={ts:Date.now(),url:String(url||"").slice(-48),name:"(strict)"+String(url||"").slice(-16),size:r2.length,segs:1,part:0,adKind:"strict",flags:null,strategy:null};
+      try{wlog("iso 严格解析兜底成功 起始="+r2.offset+" 长度="+r2.length+" 总长="+(r2.total||total))}catch(_){}
+      return {name:"iso"+String(url||"").slice(-16),size:r2.length,segs:[{start:r2.offset,len:r2.length,base:0}],url:url,total:r2.total||total};
+    }catch(e){
+      try{wlog("iso 严格解析兜底失败 "+((e&&e.message)||e))}catch(_){}
+      return null;
+    }
+  }
+ /* m139: 移动 CN2 高 RTT，并发上调 */
+try{console.log("[wexIso] build=m139a sock="+_WEX.sock+" gate="+_WEX.gate+" work="+_WEX.work+" look="+_WEX.look)}catch(_){}
+
+  var _https=require("node:https"),_http=require("node:http");
+var _agX=new _http.Agent({keepAlive:true,maxSockets:_WEX.sock,maxFreeSockets:_WEX.sock,keepAliveMsecs:60000,scheduling:"lifo"}),_agS=new _https.Agent({keepAlive:true,maxSockets:_WEX.sock,maxFreeSockets:_WEX.sock,keepAliveMsecs:60000,scheduling:"lifo"});
 var stream=(function(){
   var items={},seq=0;
+  var _q=[],_act=0,_MAX=_WEX.gate;
+  function _drain(){
+    while(_act<_MAX&&_q.length){
+      var j=_q.shift();
+      _act++;
+      Promise.resolve().then(j[0]).then(function(v){_act--;j[1](v);_drain()},function(e){_act--;j[3](e);_drain()});
+    }
+  }
+  function _lim(fn){return new Promise(function(res,rej){_q.push([fn,res,null,rej]);_drain()})}
   function split(u){var m=/^(https?):\/\/([^\/:?#]+)(?::(\d+))?([^#]*?)(\?[^#]*)?$/i.exec(String(u||""));if(!m)return null;return{scheme:m[1].toLowerCase(),host:m[2],port:m[3]||(m[1].toLowerCase()==="https"?443:80),path:(m[4]||"/")+(m[5]||"")}}
-  function fetchRaw(it,start,end,abs){
+  function _fetchRawX(it,start,end,abs){
     return new Promise(function(resolve){
       var sp=split(it.url);if(!sp)return resolve(Buffer.alloc(0));
       var sh=abs?0:Number(it.shift||0),want=end-start+1;if(want<=0)return resolve(Buffer.alloc(0));
       var tries=0;
       (function go(){
         tries++;
-        var h=Object.assign({},it.headers||{},{Range:"bytes="+(start+sh)+"-"+(end+sh),"Accept-Encoding":"identity"});
+        var h=Object.assign({},it.headers||{},{Range:"bytes="+(start+sh)+"-"+(end+sh),"Accept-Encoding":"identity",Connection:"keep-alive"});
         if(!h["User-Agent"])h["User-Agent"]="Mozilla/5.0";
-        var mod=sp.scheme==="http"?_isoHttp:_isoHttps;
-        var req=mod.request({hostname:sp.host,port:sp.port,path:sp.path,method:"GET",headers:h,timeout:30000,rejectUnauthorized:false,agent:(typeof wexFast!=="undefined"&&wexFast)?wexFast.agent(sp.scheme):undefined},function(res){
-          if(res.statusCode!==200&&res.statusCode!==206){
-            res.resume();
-            if(tries<3&&it.refresh){maybeRefresh(it).then(function(ok){ok?go():resolve(Buffer.alloc(0))});return}
-            return resolve(Buffer.alloc(0));
+        var mod=sp.scheme==="http"?_http:_https,settled=false;
+        var buf=[],got=0,logged=0;
+        var done=function(b,why){
+          if(settled)return;settled=true;
+          if((!b||!b.length)&&it.iso&&(fetchRaw._dg=(fetchRaw._dg||0)+1)<=12){
+            try{wlog("取块失败 | 位置="+(start+sh)+" 需要="+want+" 实得="+(b?b.length:0)+" 第"+tries+"次 "+(why||""))}catch(_){}
           }
-          var buf=[],got=0;
-          res.on("data",function(c){if(got<want){buf.push(c);got+=c.length}});
+          resolve(b||Buffer.alloc(0));
+        };
+        var req=mod.request({hostname:sp.host,port:sp.port,path:sp.path,method:"GET",headers:h,timeout:30000,rejectUnauthorized:false,agent:(sp.scheme==="http"?_agX:_agS),family:4},function(res){
+          if(res.statusCode>=300&&res.statusCode<400&&res.headers.location){
+            var nx=String(res.headers.location||"");
+            res.resume();
+            if(!/^https?:/i.test(nx)){try{nx=new URL(nx,"https://"+sp.host+sp.path).href}catch(_){nx=""}}
+            if(nx){it.url=nx;sp=split(nx);if(tries<4)return go()}
+            return done(Buffer.alloc(0),"跳转无地址");
+          }
+          if(res.statusCode===200&&Number(start+sh)>0){res.resume();try{wlog("取块失败 | 位置="+(start+sh)+" | 原因=上游回200不给206（会静默错位，已拦）")}catch(_){}return done(Buffer.alloc(0),"200-非206")}
+          if(res.statusCode!==200&&res.statusCode!==206){res.resume();return done(Buffer.alloc(0),"HTTP "+res.statusCode)}
+          if(res.statusCode===206){
+            var crh=String(res.headers["content-range"]||""),crm=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(crh);
+            if(!crm||Number(crm[1])!==start+sh){res.resume();try{wlog("取块失败 | 位置="+(start+sh)+" | 原因=206起点不符 "+(crh||"无Content-Range"))}catch(_){}return done(Buffer.alloc(0),"206起点不符")}
+            var cre=String(res.headers["content-encoding"]||"");if(cre&&cre!=="identity"){res.resume();try{wlog("取块失败 | 位置="+(start+sh)+" | 原因=上游压缩 "+cre)}catch(_){}return done(Buffer.alloc(0),"上游压缩")}
+          }
+          res.on("data",function(c){if(got<want){var take=Math.min(c.length,want-got);buf.push(take===c.length?c:c.slice(0,take))}got+=c.length});
           res.on("end",function(){
-            var b=Buffer.concat(buf);
-            if(b.length>=want)return resolve(b.slice(0,want));
-            if(tries<3&&it.refresh){maybeRefresh(it).then(function(ok){ok?go():resolve(Buffer.alloc(0))});return}
-            resolve(Buffer.alloc(0));
+            var bb=Buffer.concat(buf);
+            if(bb.length>=want)return done(bb.slice(0,want),"");
+            if(tries<3&&it.refresh){maybeRefresh(it).then(function(ok){ok?go():done(Buffer.alloc(0),"短读"+bb.length)})}
+            else if(tries<2){return go()}
+            else done(Buffer.alloc(0),"短读"+bb.length);
           });
+          res.on("error",function(){done(Buffer.alloc(0),"响应中断")});
         });
-        req.on("timeout",function(){req.destroy()});
-        req.on("error",function(){if(tries<3&&it.refresh){maybeRefresh(it).then(function(ok){ok?go():resolve(Buffer.alloc(0))})}else resolve(Buffer.alloc(0))});
+        req.on("timeout",function(){req.destroy();done(Buffer.alloc(0),"超时30s")});
+        req.on("error",function(){if(tries<3&&it.refresh){maybeRefresh(it).then(function(ok){ok?go():done(Buffer.alloc(0),"网络错误")})}else if(tries<2){go()}else done(Buffer.alloc(0),"网络错误")});
         req.end();
       })();
     });
   }
+  function fetchRaw(it,start,end,abs){return _lim(function(){return _fetchRawX(it,start,end,abs)})}
   function mapSegs(it,start,end){
     var out=[],cur=start;
     while(cur<=end){
@@ -34652,7 +34743,7 @@ var stream=(function(){
       var take=Math.min(end-cur+1,seg.base+seg.len-cur);
       out.push({real:seg.start+(cur-seg.base),len:take});
       cur+=take;
-      if(out.length>16)break;
+      if(out.length>64)break;
     }
     return out;
   }
@@ -34689,10 +34780,11 @@ var stream=(function(){
       var sh=Number(it.shift||0);
       var h=Object.assign({},it.headers||{},{Range:"bytes="+sh+"-"+sh,"Accept-Encoding":"identity"});
       if(!h["User-Agent"])h["User-Agent"]="Mozilla/5.0";
-      var mod=sp.scheme==="http"?_isoHttp:_isoHttps;
-      var req=mod.request({hostname:sp.host,port:sp.port,path:sp.path,method:"GET",headers:h,timeout:20000,rejectUnauthorized:false,agent:(typeof wexFast!=="undefined"&&wexFast)?wexFast.agent(sp.scheme):undefined},function(res){
-        var cr=String(res.headers["content-range"]||""),m=/\/(\d+)\s*$/.exec(cr);
-        if(m)it.size=Number(m[1]);
+      var mod=sp.scheme==="http"?_http:_https;
+      var req=mod.request({hostname:sp.host,port:sp.port,path:sp.path,method:"GET",headers:h,timeout:20000,rejectUnauthorized:false,agent:false,family:4},function(res){
+        var cr=String(res.headers["content-range"]||""),m=/^bytes (\d+)-(\d+)\/(\d+)\s*$/.exec(cr);
+        if(m&&Number(m[1])===sh)it.size=Number(m[3]);
+        else if(String(res.headers["content-range"]||"")){res.resume();return resolve(0)}
         var ct=String(res.headers["content-type"]||"");if(ct&&!it.ctype&&/^video\//i.test(ct))it.ctype=ct;
         res.resume();
         res.on("end",function(){resolve(it.size||0)});
@@ -34725,7 +34817,7 @@ var stream=(function(){
     var e=m?m[1].toLowerCase():"";
     return ({mp4:"video/mp4",mkv:"video/x-matroska",flv:"video/x-flv",ts:"video/mp2t",m2ts:"video/mp2t",mts:"video/mp2t",m3u8:"application/vnd.apple.mpegurl",avi:"video/x-msvideo",mov:"video/quicktime",iso:"video/mp2t"})[e]||"video/mp4";
   }
-  function chunk(off){if(off<(2<<20))return 128<<10;if(off<(64<<20))return 512<<10;return 1<<20}
+  function chunk(off){if(off<(2<<20))return 1<<20;if(off<(32<<20))return 2<<20;return 4<<20}
   function put(it,p,d){
     if(it.cache[p])return;
     it.cache[p]=d;it.csize=(it.csize||0)+d.length;it.corder.push(p);
@@ -34735,6 +34827,7 @@ var stream=(function(){
   function getBlock(it,p,b){
     var hit=it.cache[p];
     if(hit&&hit.length===b-p+1)return Promise.resolve(hit);
+    if(!hit){for(var _ci=it.corder.length-1;_ci>=0;_ci--){var _ck=it.corder[_ci],_cv=it.cache[_ck];if(_cv&&_ck<=p&&_ck+_cv.length-1>=b)return Promise.resolve(_cv.slice(p-_ck,p-_ck+(b-p+1)))}}
     var cur=it.busy[p];
     if(cur&&cur[0]===b)return cur[1];
     var pr=fetchBlock(it,p,b).then(function(d){if(d&&d.length===b-p+1)put(it,p,d);delete it.busy[p];return d});
@@ -34754,6 +34847,7 @@ var stream=(function(){
     return [start,end];
   }
   return {
+    getBlock:getBlock,
     prepare:function(it){return sniff(it).then(function(){return totalSize(it)})},
     register:function(url,headers,size,refresh,segs){
       if(!url)return "";
@@ -34772,11 +34866,11 @@ var stream=(function(){
         var step=Math.min(Number(bytes||(24<<20))||(24<<20),24<<20);
         if(!globalThis.wexRoll)return (function(){var size=Math.min(step,total||step);var bounds=[],p2=0;
           while(p2<size){var b2=Math.min(size,p2+chunk(p2))-1;bounds.push([p2,b2]);p2=b2+1}
-          var i2=0,N2=16,w2=[];for(var wi=0;wi<N2;wi++)w2.push((function(){return(function n2(){
+          var i2=0,N2=_WEX.work,w2=[];for(var wi=0;wi<N2;wi++)w2.push((function(){return(function n2(){
             if(i2>=bounds.length)return Promise.resolve();var bd=bounds[i2++];return getBlock(it,bd[0],bd[1]).then(n2,n2)})()})());
           return Promise.all(w2)})();
         it._serve=!!it._serve;if(it._pfRun)return Promise.resolve();it._pfRun=1;
-        var pos=0,hwm=64<<20;console.log("[wexIso] 滚动预取 sid="+it.sid+" 线程=16 窗口="+Math.round(step/1048576)+"MB 前瞻="+Math.round(hwm/1048576)+"MB");
+        var pos=0,hwm=64<<20;console.log("[wexIso] 滚动预取 sid="+it.sid+" 连接池="+_WEX.sock+" 闸门="+_MAX+" 预取并发="+_WEX.work+" 窗口="+Math.round(step/1048576)+"MB 前瞻="+Math.round(hwm/1048576)+"MB");
         return (function win(){
           if(pos>=(total||(pos+step))&&total)return Promise.resolve();
           var ahead=Math.max(pos+step,Number(it._pos||0)+hwm);
@@ -34786,7 +34880,7 @@ var stream=(function(){
           var bounds=[],p=pos;
           while(p<end){var b=Math.min(end,p+chunk(p))-1;bounds.push([p,b]);p=b+1}
           pos=end;
-          var i=0,N=16,w=[];
+          var i=0,N=_WEX.work,w=[];
           for(var k=0;k<N;k++)w.push((function(){return(function next(){
             if(i>=bounds.length)return Promise.resolve();
             if(it.csize>(96<<20))return Promise.resolve();
@@ -34812,7 +34906,7 @@ var stream=(function(){
           if(it.iso)wlog("播放失败 | sid="+it.sid+" | 原因=请求越界 "+raw+" / 总大小"+total);
           res.writeHead(416,{"Content-Range":"bytes */"+total,"Content-Length":"0"});res.end();return;
         }
-        var rg=parseRange(raw,total),start=rg[0],end=rg[1],len=end-start+1,hasRange=!!raw;try{it._serve=!0;it._pos=Math.max(Number(it._pos||0),end)}catch(_sp){}
+        var rg=parseRange(raw,total),start=rg[0],end=rg[1],len=end-start+1,hasRange=!!raw;var _t0=Date.now(),_rBytes=0;try{it._serve=!0;it._pos=Math.max(Number(it._pos||0),end)}catch(_sp){}
         res.writeHead(hasRange?206:200,{"Content-Type":it.ctype||extMime(it.url),"Accept-Ranges":"bytes","Content-Length":String(len),...(hasRange?{"Content-Range":"bytes "+start+"-"+end+"/"+total}:{})});
         if(it.iso&&!it._okLogged){
           it._okLogged=1;
@@ -34821,7 +34915,7 @@ var stream=(function(){
         if(isHead){res.end();return}
         var bounds=[],pos=start;
         while(pos<=end){var b=Math.min(end,pos+chunk(pos-start)-1);bounds.push([pos,b]);pos=b+1}
-        var W=24,look=Math.min(bounds.length,W),pending={},idx=0;
+        var W=_WEX.look,look=Math.min(bounds.length,W),pending={},idx=0;
         function push(i){pending[bounds[i][0]]=getBlock(it,bounds[i][0],bounds[i][1])}
         while(idx<look){push(idx);idx++}
         for(var k=0;k<bounds.length;k++){
@@ -34831,13 +34925,18 @@ var stream=(function(){
           var d;
           try{d=await v}catch(e){d=Buffer.alloc(0)}
           if(!d||!d.length){
-            if(it.iso)wlog("播放中断 | sid="+it.sid+" | 位置="+p+" | 原因=取数据为空");
-            res.end();return;
+            try{d=await getBlock(it,p,bb)}catch(_r1){d=Buffer.alloc(0)}
+            if((!d||!d.length)&&it.refresh){try{await maybeRefresh(it)}catch(_r2){}try{d=await getBlock(it,p,bb)}catch(_r3){d=Buffer.alloc(0)}}
+            if(!d||!d.length){
+              if(it.iso)wlog("播放中断 | sid="+it.sid+" | 位置="+p+" | 原因=重试后仍为空");
+              res.end();return;
+            }
           }
-          if(!res.write(d))await new Promise(function(r){res.once("drain",r)});
+          _rBytes+=d.length;if(!res.write(d))await new Promise(function(r){res.once("drain",r)});
           if(idx<bounds.length){push(idx);idx++}
         }
         res.end();
+        if(it&&it.iso&&_rBytes>2*1024*1024){var _dt=Math.max(0.001,(Date.now()-_t0)/1000);wlog("分流 "+(start/1048576).toFixed(1)+"MB 起 "+(len/1048576).toFixed(1)+"MB / "+_dt.toFixed(2)+"s = "+(_rBytes/1048576/_dt).toFixed(2)+"MB/s 并发="+_WEX.work)};
       }catch(e){
         if(it&&it.iso)wlog("播放异常 | sid="+it.sid+" | "+(e&&e.message||e));
         try{res.writeHead(500,{"Content-Length":"0"});res.end()}catch(_){}
@@ -34850,7 +34949,7 @@ var stream=(function(){
     if(srvP)return srvP;
     srvP=new Promise(function(res){
       try{
-        var s=_isoHttp.createServer(function(req,resp){
+        var s=_http.createServer(function(req,resp){
           try{
             var m=/^\/s\/([0-9a-f]{8})(?:\.([a-z0-9]{2,5}))?/i.exec(String(req.url||""));
             if(!m){resp.writeHead(404,{"Content-Length":"0"});resp.end();return}
@@ -34885,7 +34984,7 @@ var stream=(function(){
     if(!port)return "";
     var host=String((t&&t.headers&&t.headers.host)||"").replace(/:\d+$/,"");
     if(!host)return "";
-    var sid=segs?stream.register(u,headers||{},Number(size||0)||0,refresh||null,segs):stream.register(u,headers||{},Number(size||0)||0,refresh||null);
+    var sid=stream.register(u,headers||{},Number(size||0)||0,refresh||null,segs);
     if(!sid)return "";
     var it=stream.get(sid);
     if(!it)return "";
@@ -34897,6 +34996,7 @@ var stream=(function(){
   }
   async function fixPlay(r,t){
     try{
+      if(globalThis.__isoPassOn&&globalThis.__isoPassOn())return r;
       if(!r||!r.url)return r;
       var arr=Array.isArray(r.url)?r.url:[r.url],need=false;
       for(var i=0;i<arr.length;i++){if(typeof arr[i]==="string"&&/^https?:\/\//i.test(arr[i])&&isDisc(arr[i]))need=true}
@@ -34905,7 +35005,7 @@ var stream=(function(){
       for(var j=0;j<arr.length;j++){
         var u=arr[j];
         if(typeof u==="string"&&/^https?:\/\//i.test(u)&&isDisc(u)){
-          try{var w=await toProxy(u,(r.header&&typeof r.header==="object")?r.header:null,t);if(w){out.push(w);changed=true;continue}}catch(_){}
+          try{var _hh=Object.assign({"User-Agent":"Mozilla/5.0","Accept":"*/*","Accept-Encoding":"identity"},(r.header&&typeof r.header==="object")?r.header:{});var w=await toProxy(u,_hh,t);if(w){out.push(w);changed=true;continue}}catch(_){}
         }
         out.push(u);
       }
@@ -34979,7 +35079,7 @@ var stream=(function(){
       try{
         var m=/^(https?):\/\/([^/:]+)(?::(\d+))?(.*)$/i.exec(url);
         if(!m)return res(Buffer.alloc(0));
-        var mod=m[1].toLowerCase()==="http"?_isoHttp:_isoHttps;
+        var mod=m[1].toLowerCase()==="http"?_http:_https;
         var full=m[4]&&m[4].charAt(0)==="/"?m[4]:"/"+String(m[4]||"");
         var q=mod.request({protocol:m[1].toLowerCase()+":",hostname:m[2],port:m[3]||undefined,path:full,method:"GET",
           headers:Object.assign({Range:"bytes="+a+"-"+b,"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36","Accept-Encoding":"identity"},_hx||{}),
@@ -34988,6 +35088,12 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
             if(r.statusCode>=300&&r.statusCode<400&&r.headers&&r.headers.location){
               try{r.resume()}catch(_rs){};rf(String(r.headers.location),a,b,_hx).then(res);return
             }
+            var crh=String((r.headers&&r.headers["content-range"])||"");
+            if(r.statusCode===206&&crh){
+              var crm=/^bytes (\d+)-(\d+)\//i.exec(crh);
+              if(crm&&Number(crm[1])!==a){try{r.resume()}catch(_x){};try{wlog("取块失败 | 位置="+a+" | 原因=206起点不符 "+(crh||"无Content-Range"))}catch(_x){};res(Buffer.alloc(0));return}
+            }
+            if(r.statusCode===200&&a>0){try{r.resume()}catch(_x){};try{wlog("取块失败 | 位置="+a+" | 原因=忽略Range返回全量")}catch(_x){};res(Buffer.alloc(0));return}
             var c=[];r.on("data",function(d){c.push(d)});
             r.on("end",function(){res(Buffer.concat(c))});
           });
@@ -34998,6 +35104,7 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
     });
   }
   async function probeIso(url,_hp){
+    if(globalThis.__isoPassOn&&globalThis.__isoPassOn())return !1;
     try{
       if(isoCache[url]!=null)return isoCache[url];
       var h=await rf(url,0,32775,_hp);
@@ -35007,9 +35114,10 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
       var sig=(h.length>32770?h.slice(32768):Buffer.alloc(0)).toString("latin1");
       var udf=(sig.indexOf("BEA01")>=0||sig.indexOf("NSR02")>=0||sig.indexOf("NSR03")>=0||sig.indexOf("CD001")>=0);
       var media=(head.slice(4,8).toString("latin1")==="ftyp"||head.slice(0,4).toString("latin1")==="ftyp"||(head[0]===0x1a&&head[1]===0x45&&head[2]===0xdf&&head[3]===0xa3)||head.slice(0,3).toString("latin1")==="FLV");
-      var r=!!(udf&&!media&&zero);
-      if(!r){try{console.log("[tmnIso] miss len="+h.length+" head="+head.slice(0,8).toString("hex")+" sig="+sig.slice(0,20).replace(/[^\x20-\x7e]/g,".")+" u="+String(url).slice(0,90)+" http="+JSON.stringify(globalThis.__rfLast||{})+" ade="+String(globalThis.__adeSrc||"-"))}catch(_m){}}
-      isoCache[url]=r;
+      var r=!!(udf&&!media);
+      if(!r&&zero&&!media){try{wlog("iso 探测未找到 UDF 卷描述符(VRS)，交给解析器判定 u="+String(url).slice(0,90))}catch(_){}}
+      if(!r){try{console.log("[tmnIso] miss len="+h.length+" head="+head.slice(0,8).toString("hex")+" sig="+sig.slice(0,20).replace(/[^\x20-\x7e]/g,".")+" u="+String(url).slice(0,90)+" http="+JSON.stringify(globalThis.__rfLast||{})+" ck="+(function(){try{var _k="\u65e0",_h2=_hp||{};for(var _q in _h2){if(String(_q).toLowerCase()==="cookie"&&_h2[_q])_k="\u6709"+String(_h2[_q]).length}return _k}catch(_z){return"?"}})()+" body="+h.slice(0,400).toString("utf8").replace(/[\s]+/g," ").slice(0,260)+" ade="+String(globalThis.__adeSrc||"-"))}catch(_m){}}
+      if(r){isoCache[url]=r}else{isoCache[url]=false;try{setTimeout(function(){delete isoCache[url]},6e4)}catch(_ic){}}
       return r;
     }catch(e){return false}
   }
@@ -35083,6 +35191,7 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
    }catch(_e){return ""}
  }
  async function m2tsOf(url,_hm){
+    if(globalThis.__isoPassOn&&globalThis.__isoPassOn())return null;
     try{
       var hit=m2tsCache[url];
       if(hit&&Date.now()-hit.t<21600000)return hit.v;
@@ -35091,83 +35200,205 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
         var from=sector*2048;
         return rf(url,from,from+n*2048-1,_hm);
       }
+      function rd2(byteOff,count){
+        var n=Math.max(1,Math.min(count|0,192));
+        return rf(url,byteOff,byteOff+n*2048-1,_hm);
+      }
+      function physOf(part,lbn){
+        var p=parts[part];
+        if(!p)return -1;
+        var need=lbn*2048;
+        if(!p.ext)return p.start+need;
+        var acc=0;
+        for(var i=0;i<p.ext.length;i++){
+          if(need<acc+p.ext[i].len)return p.ext[i].start+(need-acc);
+          acc+=p.ext[i].len;
+        }
+        return -1;
+      }
+      function at(part,lbn,count){
+        var n=Math.max(1,Math.min(count|0,192));
+        var st=physOf(part,lbn);
+        if(st<0)return Promise.resolve(Buffer.alloc(0));
+        var p=parts[part];
+        if(!p||!p.ext)return rd2(st,n);
+        var left=n*2048,cur=lbn*2048,bufs=[];
+        function go2(){
+          if(left<=0)return Promise.resolve(Buffer.concat(bufs));
+          var acc=0,seg=null;
+          for(var i=0;i<p.ext.length;i++){
+            if(cur<acc+p.ext[i].len){seg={start:p.ext[i].start+(cur-acc),len:Math.min(left,p.ext[i].len-(cur-acc))};break}
+            acc+=p.ext[i].len;
+          }
+          if(!seg||seg.len<=0)return Promise.resolve(bufs.length?Buffer.concat(bufs):Buffer.alloc(0));
+          return rf(url,seg.start,seg.start+seg.len-1,_hm).then(function(b){if(b&&b.length)bufs.push(b);cur+=seg.len;left-=seg.len;return go2()});
+        }
+        return go2();
+      }
       var avdp=await rd(256,1);
       if(!avdp||avdp.length<2048)return null;
+      if(avdp.readUInt16LE(0)!==2)return null;
       var vl=avdp.readUInt32LE(20),vlen=avdp.readUInt32LE(16);
-      if(!(vl>0&&vl<200000))return null;
-      var vds=await rd(vl,Math.min(32,Math.ceil(vlen/2048)||1));
-      var PD=null,off;
-      for(off=0;off+2048<=vds.length;off+=2048){if(vds.readUInt16LE(off)===5){PD=vds.slice(off,off+2048);break}}
-      if(!PD)return null;
-      var PS=PD.readUInt32LE(188),PLEN=PD.readUInt32LE(192);
-      var scan=await rd(PS,192),fsd=null,BASE=0;
-      for(off=0;off+2048<=scan.length;off+=2048){
-        if(scan.readUInt16LE(off)===256){fsd=scan.slice(off,off+2048);BASE=PS+(off/2048)-fsd.readUInt32LE(12);break}
+      if(!(vl>0&&vl<200000)||!(vlen>0&&vlen<=256*1024))return null;
+      var vds=await rd(vl,Math.min(64,Math.ceil(vlen/2048)||1));
+      var parts=[],pdMap={},firstPD=null,lvd=null,off=0;
+      for(off=0;off+2048<=vds.length;off+=2048){
+        var tg=vds.readUInt16LE(off);
+        if(tg===5){var pd=vds.slice(off,off+2048);pdMap[pd.readUInt16LE(22)]={start:pd.readUInt32LE(188)*2048,len:pd.readUInt32LE(192)*2048};if(!firstPD)firstPD=pd}
+        else if(tg===6)lvd=vds.slice(off,off+2048);
+        else if(tg===8)break;
       }
-      if(!fsd)return null;
-      function pickBuf(sector,count){
-        var n=Math.max(1,Math.min(count|0,192));
-        var rel=sector-PS;
-        if(rel>=0&&(rel+n)*2048<=scan.length)return Promise.resolve(scan.slice(rel*2048,(rel+n)*2048));
-        return rd(sector,n);
+      if(!firstPD)return null;
+      var PS=firstPD.readUInt32LE(188),PLEN=firstPD.readUInt32LE(192);
+      if(lvd&&lvd.readUInt32LE(212)===2048){
+        var mt=lvd.readUInt32LE(264),np=lvd.readUInt32LE(268),meta=[],q=440,pend=440+mt;
+        if(np>0&&np<=64&&mt>0&&pend<=lvd.length){
+          for(var pi=0;pi<np&&q+2<=pend;pi++){
+            var pt=lvd[q],pl=lvd[q+1];
+            if(pl<2||q+pl>pend)break;
+            if(pt===1&&pl===6){var pn=lvd.readUInt16LE(q+4);parts[pi]=pdMap[pn]?{start:pdMap[pn].start,len:pdMap[pn].len}:null}
+            else if(pt===2&&pl===64&&(function(_m){var _k=_m.indexOf("*UDF Metadata Partition");return _k===4||_k===5})(lvd.slice(q,q+pl).toString("latin1")))meta.push({idx:pi,phys:lvd.readUInt16LE(q+38),pn36:lvd.readUInt16LE(q+36),loc38:lvd.readUInt32LE(q+38),pn38:lvd.readUInt16LE(q+38),loc40:lvd.readUInt32LE(q+40)});
+            else parts[pi]=null;
+            q+=pl;
+          }
+          for(var mk=0;mk<meta.length;mk++){
+            var mp=meta[mk];
+            var cands=[{pn:mp.pn36,loc:mp.loc38},{pn:mp.pn38,loc:mp.loc40}];
+            for(var ci=0;ci<cands.length&&!parts[mp.idx];ci++){
+              var pdOfC=pdMap[cands[ci].pn],loc=cands[ci].loc,physIdx=-1;
+              if(!pdOfC||!(loc>=0&&loc*2048<=pdOfC.len))continue;
+              for(var j=0;j<np;j++){if(parts[j]&&parts[j].start===pdOfC.start){physIdx=j;break}}
+              if(physIdx<0)continue;
+              var mfe=parseFE(await rd2(pdOfC.start+loc*2048,1),physIdx);
+              if(!mfe||!mfe.ads.length)continue;
+              var ext=[],acc2=0;
+              for(var a2=0;a2<mfe.ads.length;a2++){
+                var e2=physOf(mfe.ads[a2].part==null?physIdx:mfe.ads[a2].part,mfe.ads[a2].pos);
+                if(e2<0){ext=[];break}
+                ext.push({start:e2,len:mfe.ads[a2].len});
+              }
+              if(ext.length){var _tot=0;for(var _t2=0;_t2<ext.length;_t2++)_tot+=ext[_t2].len;parts[mp.idx]={ext:ext,start:ext[0].start,len:_tot};}
+            }
+          }
+        }
       }
-      var rootLb=fsd.readUInt32LE(404);
-      function parseFE(b){
+      var fsd=null,fsdPart=0,fsdLbn=0;
+      if(lvd){
+        var flbn=lvd.readUInt32LE(252),fpart=lvd.readUInt16LE(256);
+        if(physOf(fpart,flbn)>=0){
+          var fb=await rd2(physOf(fpart,flbn),1);
+          if(fb&&fb.readUInt16LE(0)===256){fsd=fb;fsdPart=fpart;fsdLbn=flbn}
+        }
+      }
+      if(!fsd){
+        var scan=await rd(PS,192),offF=0,fl=-1;
+        for(offF=0;offF+2048<=scan.length;offF+=2048){
+          if(scan.readUInt16LE(offF)===256){fsd=scan.slice(offF,offF+2048);fl=fsd.readUInt32LE(12);break}
+        }
+        if(!fsd)return null;
+        if(!parts[0])parts[0]={start:(PS+offF/2048-fl)*2048,len:PLEN*2048};
+        fsdPart=0;fsdLbn=fl;
+      }
+      function readADs(b,stt,e2,kind,defPart){
+        var ads=[],o,step=kind===1?16:8;
+        for(o=stt;o+step<=e2;o+=step){
+          var L=b.readUInt32LE(o)&0x3fffffff;
+          if(!L)continue;
+          ads.push({len:L,pos:b.readUInt32LE(o+4),part:kind===1?b.readUInt16LE(o+8):defPart});
+        }
+        return ads;
+      }
+      function parseFE(b,defPart){
         if(!b||b.length<176)return null;
         var tag=b.readUInt16LE(0),le,la,ad;
         if(tag===261){le=168;la=172;ad=176}
         else if(tag===266){le=208;la=212;ad=216}
         else return null;
-        var st=b.readUInt16LE(20),lenEA=b.readUInt32LE(le),lenAD=b.readUInt32LE(la);
-        var start=ad+lenEA,end=Math.min(start+lenAD,b.length),ads=[],o;
-        if(st===4||st===0||st===4096){
-          for(o=start;o+8<=end;o+=8){var L=b.readUInt32LE(o)&0x3fffffff,P=b.readUInt32LE(o+4);if(L)ads.push({len:L,pos:P})}
-        }else{
-          for(o=start;o+16<=end;o+=16){var L2=b.readUInt32LE(o)&0x3fffffff,P2=b.readUInt32LE(o+4);if(L2)ads.push({len:L2,pos:P2})}
-        }
-        var info=0;
+        var lenEA=b.readUInt32LE(le),lenAD=b.readUInt32LE(la);
+        var stt=ad+lenEA,end=Math.min(stt+lenAD,b.length),info=0;
         try{info=Number(b.readBigUInt64LE(56))}catch(_){}
-        return {ft:b[27],info:info,ads:ads};
+        var flags=b.readUInt16LE(34)&7,stg=b.readUInt16LE(20);
+        if(flags===3)return {ft:b[27],info:info,ads:[],inline:b.slice(stt,end),adKind:3,flags:flags,strategy:stg,part:defPart};
+        var kind=(flags===0||flags===1)?flags:((stg===4||stg===0||stg===4096)?0:1);
+        var ads1=readADs(b,stt,end,kind,defPart);
+        if(ads1.length||kind===flags)return {ft:b[27],info:info,ads:ads1,adKind:kind,flags:flags,strategy:stg,part:defPart};
+        var ads2=readADs(b,stt,end,1-kind,defPart);
+        if(ads2.length)return {ft:b[27],info:info,ads:ads2,adKind:1-kind,flags:flags,strategy:stg,part:defPart};
+        return {ft:b[27],info:info,ads:[],adKind:kind,flags:flags,strategy:stg,part:defPart};
+      }
+      function decName(x){
+        if(!x||!x.length)return "";
+        var c=x[0];
+        if(c===8)return x.slice(1).toString("latin1").replace(/\u0000+$/,"").trim();
+        if(c===16){var s16="";for(var i=1;i+1<x.length;i+=2)s16+=String.fromCharCode((x[i]<<8)|x[i+1]);return s16.replace(/\u0000+$/,"").trim()}
+        return x.toString("utf8").replace(/[\u0000-\u001f]/g,"").trim();
+      }
+      function scanFIDs(buf){
+        var out=[],o2=0;
+        while(o2+38<=buf.length&&buf.readUInt16LE(o2)===257){
+          var ln=buf[o2+19],liu=buf.readUInt16LE(o2+36),ch=buf[o2+18],used=38+liu+ln;
+          if(used>buf.length-o2)break;
+          var nm=decName(buf.slice(o2+38+liu,o2+38+liu+ln));
+          var nx=Math.ceil((o2+used)/4)*4;
+          if(nx<=o2)break;
+          if(!(ch&12)&&nm)out.push({name:nm,icb:buf.readUInt32LE(o2+24),part:buf.readUInt16LE(o2+28),dir:!!(ch&2)});
+          o2=nx;
+        }
+        return out;
       }
       async function listDir(fe){
         var out=[];
         if(!fe)return out;
+        if(fe.inline)return scanFIDs(fe.inline);
         for(var x=0;x<fe.ads.length;x++){
-          var ad=fe.ads[x];
-          var buf=await pickBuf(BASE+ad.pos,Math.ceil(ad.len/2048));
-          if(!buf)continue;
-          var o2=0;
-          while(o2+38<=buf.length&&buf.readUInt16LE(o2)===257){
-            var ln=buf[o2+19],icb=buf.readUInt32LE(o2+24),liu=buf.readUInt16LE(o2+36);
-            var nm=buf.slice(o2+38+liu,o2+38+liu+ln).toString("utf8").replace(/[\u0000-\u001f]/g,"").trim();
-            if(nm)out.push({name:nm,icb:icb});
-            o2+=38+liu+ln;o2=Math.ceil(o2/4)*4;
-          }
+          var ad=fe.ads[x],buf2=await at(ad.part==null?fe.part:ad.part,ad.pos,Math.ceil(ad.len/2048));
+          if(!buf2||!buf2.length)continue;
+          var got=scanFIDs(buf2);
+          for(var z=0;z<got.length;z++)out.push(got[z]);
         }
         return out;
       }
       function pick(list,re){for(var q=0;q<list.length;q++)if(re.test(list[q].name))return list[q];return null}
-      var rootFE=parseFE(await pickBuf(BASE+rootLb,1));
+      var rootLb=fsd.readUInt32LE(404),rootPart=fsd.readUInt16LE(408);
+      if(physOf(rootPart,rootLb)<0)rootPart=fsdPart;
+      var rootFE=parseFE(await at(rootPart,rootLb,1),rootPart);
       var rootList=await listDir(rootFE);
       var bdmv=pick(rootList,/^BDMV$/i);
       if(!bdmv)return null;
-      var bdmvList=await listDir(parseFE(await pickBuf(BASE+bdmv.icb,1)));
+      var bp=(bdmv.part==null?rootPart:bdmv.part);
+      var bdmvList=await listDir(parseFE(await at(bp,bdmv.icb,1),bp));
       var stm=pick(bdmvList,/^STREAM$/i);
       if(!stm)return null;
-      var files=await listDir(parseFE(await pickBuf(BASE+stm.icb,1)));
+      var spx=(stm.part==null?rootPart:stm.part);
+      var files=await listDir(parseFE(await at(spx,stm.icb,1),spx));
       var best=null;
       for(var q2=0;q2<files.length;q2++){
         if(!/\.m2ts$/i.test(files[q2].name))continue;
-        var fe2=parseFE(await pickBuf(BASE+files[q2].icb,1));
+        var pp2=(files[q2].part==null?rootPart:files[q2].part);
+        var fe2=parseFE(await at(pp2,files[q2].icb,1),pp2);
         if(!fe2||!fe2.ads.length)continue;
-        if(!best||fe2.info>best.size)best={name:files[q2].name,size:fe2.info,ads:fe2.ads};
+        if(!best||fe2.info>best.size)best={name:files[q2].name,size:fe2.info,ads:fe2.ads,part:pp2,adKind:fe2.adKind,flags:fe2.flags,strategy:fe2.strategy};
       }
-      if(!best)return null;
+      if(!best)return await strictFallback(url,_hm);
       var segs=[],off2=0;
       for(var a=0;a<best.ads.length;a++){
-        segs.push({start:(BASE+best.ads[a].pos)*2048,len:best.ads[a].len,base:off2});
+        var sa=physOf(best.ads[a].part==null?best.part:best.ads[a].part,best.ads[a].pos);
+        if(sa<0){segs=[];break}
+        segs.push({start:sa,len:best.ads[a].len,base:off2});
         off2+=best.ads[a].len;
       }
+      if(!segs.length)return await strictFallback(url,_hm);
+      var pLimitBytes=0,_seenP={};
+      for(var _ai=0;_ai<best.ads.length;_ai++){
+        var _pn=(best.ads[_ai].part==null?best.part:best.ads[_ai].part);
+        if(_seenP[_pn])continue;_seenP[_pn]=1;
+        var _pB=parts[_pn];if(!_pB)continue;
+        var _cap=0;
+        if(!_pB.ext)_cap=_pB.len;else for(var _pe=0;_pe<_pB.ext.length;_pe++)_cap+=_pB.ext[_pe].len;
+        if(_cap>pLimitBytes)pLimitBytes=_cap;
+      }
+      globalThis.__wexLastDiag={ts:Date.now(),url:String(url||"").slice(-48),name:best.name,size:best.size,segs:segs.length,part:best.part,adKind:best.adKind,flags:best.flags,strategy:best.strategy,parts:parts.length};
+      try{wlog("iso 解析成功 片段="+best.name+" 大小="+best.size+" 分区="+best.part+" AD="+(best.adKind===1?"long_ad":(best.adKind===0?"short_ad":"kind"+best.adKind))+" flags34="+best.flags+" strategy20="+best.strategy+" segs="+segs.length)}catch(_){}
       try{
         var h0=await rf(url,segs[0].start,segs[0].start+4095);
         var d=0;
@@ -35175,7 +35406,7 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
           for(var t=0;t<192;t++){if(h0[t+4]===0x47&&h0[t+196]===0x47&&h0[t+388]===0x47){d=t;break}}
         }
         if(d>0&&d<192){segs[0].start+=d;segs[0].len-=d;off2-=d}
-        var pLimit=(PS+PLEN-BASE)*2048;
+        var pLimit=pLimitBytes;
         if(pLimit>0&&off2>pLimit){
           var cut=off2-pLimit;
           off2=pLimit;
@@ -35188,9 +35419,9 @@ try{globalThis.__rfLast={st:r.statusCode,cl:r.headers&&r.headers["content-length
       var mk=Object.keys(m2tsCache);
       if(mk.length>40)for(var mi=0;mi<mk.length-20;mi++)delete m2tsCache[mk[mi]];
       return res;
-    }catch(e){return null}
+    }catch(e){try{var _sf=await strictFallback(url,_hm);if(_sf)return _sf}catch(_e8){}return null}
   }
-  function debugInfo(){return {pwd:Object.keys(byPwd).length,iso:Object.keys(isoCache).length}}
+  function debugInfo(){return {pwd:Object.keys(byPwd).length,iso:Object.keys(isoCache).length,last:(globalThis.__wexLastDiag||null)}}
   return {stream:stream,ensureServer:ensureServer,extOf:extOf,isDisc:isDisc,toProxy:toProxy,fixPlay:fixPlay,upgrade:upgrade,wrap:wrap,probeIso:probeIso,note:note,altFor:altFor,isoVob:isoVob,serveRange:serveRange,m2tsOf:m2tsOf,debugInfo:debugInfo};
 })();
 try{globalThis.wexIso=wexIso;globalThis.TmnIsoTry=async function(u,h,t){try{var _pid=String(t&&t.body&&t.body.id||""),_isIso=/\u002eiso/i.test(_pid);if(!_isIso&&_pid){var _segs=_pid.split("*");for(var _z=0;_z<_segs.length&&!_isIso;_z++){var _v=_segs[_z];if(_v&&_v.length>12){try{_isIso=/\u002eiso/i.test(Buffer.from(decodeURIComponent(_v),"base64").toString("utf8"))}catch(_e7){}}}}if(!_isIso){_isIso=/\.iso/i.test(String(u||""))}console.log("[tmnIso] try enter wexIso="+(!!wexIso)+" u="+String(u||"").slice(0,50));if(!u||!wexIso)return "";var _ok=await wexIso.probeIso(u,h);console.log("[tmnIso] probe ok="+_ok+" u="+String(u||"").slice(0,50));if(!_ok){try{console.log("[tmnIso] probe=false "+String(u).slice(0,90))}catch(_l){}return "";}var _m=null;try{_m=await wexIso.m2tsOf(u,h)}catch(_me){console.log("[tmnIso] m2ts err "+(_me&&_me.message||_me))}console.log("[tmnIso] m2ts segs="+(_m&&_m.segs?_m.segs.length:0));if(_m&&_m.segs&&_m.segs.length){var _pp=await wexIso.toProxy(u,h||null,t,_m.segs,_m.size);console.log("[tmnIso] proxy="+String(_pp||"-").slice(0,110));if(_pp)return {url:_pp,name:_m.name,segs:_m.segs.length}}var _v=null;try{_v=await wexIso.isoVob(u,h)}catch(_ve){console.log("[tmnIso] vob err "+(_ve&&_ve.message||_ve))}console.log("[tmnIso] vob="+(_v&&_v.name?_v.name+"@"+_v.size:"-")+(_v&&_v.off?" off="+_v.off+(_v.len?" len="+_v.len:""):""));if(_v&&_v.size>0){var _pv=null;try{_pv=await wexIso.serveRange(u,h,t,_v.off,_v.size,"mpeg")}catch(_pe2){console.log("[tmnIso] serve err "+(_pe2&&_pe2.message||_pe2))}console.log("[tmnIso] serve="+(_pv?"ok":"fail"));if(_pv)return {url:_pv,name:_v.name,segs:1}}try{console.log("[tmnIso] iso但无段 m2ts="+!!(_m&&_m.segs)+" vob="+(_v?_v.name:"-"))}catch(_l2){}return "";return ""}catch(_e){console.log("[tmnIso] try err "+(_e&&_e.message||_e));return ""}};globalThis.TmnIsoApply=async function(r,t){try{if(!r||!r.url||!globalThis.TmnIsoTry)return r;if(r.__tmnIso)return r;var _h=null;try{if(r.header){if(typeof r.header==="string")_h=JSON.parse(r.header);else if(typeof r.header==="object")_h=r.header}}catch(_he){}var _arr=Array.isArray(r.url),_l=_arr?r.url.slice():String(r.url).split("$$$");for(var _i=1;_i<_l.length;_i+=2){var _u=_l[_i];if(typeof _u==="string"&&/^https?:\/\/(127\.0\.0\.1|localhost)[:\/]/i.test(_u))continue;if(typeof _u!=="string"||!/^https?:\/\//i.test(_u))continue;if(String(_l[_i-1]||"").indexOf("原盘")>=0)return r;var _d=await globalThis.TmnIsoTry(_u,_h,t);if(_d&&_d.url){_l.splice(_i-1,2,"原盘直出",_d.url);r.url=_arr?_l:_l.join("$$$");r.__tmnIso=1;return r}}return r}catch(_ae){return r}};}catch(_wexExp){}
@@ -35257,7 +35488,7 @@ var ILOG=(function(){
 try{console.log("[isoOptV5] loaded "+new Date().toISOString())}catch(_){}
 var IsoOptV2=(function(){
   var http=require("node:http"),https=require("node:https"),crypto=require("node:crypto");
-  var CFG=Object.assign({pool:96,block:65536,hedgeMs:1500,hedgeMax:4,cacheMB:64,refreshCooldownMs:15000,reqTimeoutMs:20000,maxRetry:4,rotateBytes:320*1024*1024,rotateMs:150000,stallMs:9000,frontBudgetMs:90000},globalThis.__ISO_PUMP_CFG||{});
+  var CFG=Object.assign({pool:32,block:524288,hedgeMs:1500,hedgeMax:4,cacheMB:64,refreshCooldownMs:15000,reqTimeoutMs:20000,maxRetry:4,rotateBytes:320*1024*1024,rotateMs:150000,stallMs:9000,frontBudgetMs:90000},globalThis.__ISO_PUMP_CFG||{});
   if(globalThis.__ISO_PUMP_CFG&&globalThis.__ISO_PUMP_CFG.rotateMB)CFG.rotateBytes=globalThis.__ISO_PUMP_CFG.rotateMB*1024*1024;
   if(globalThis.__ISO_PUMP_CFG&&globalThis.__ISO_PUMP_CFG.rotateSec)CFG.rotateMs=globalThis.__ISO_PUMP_CFG.rotateSec*1000;
   var agentHttp=new http.Agent({keepAlive:true,maxSockets:CFG.pool,maxFreeSockets:32});
@@ -35880,7 +36111,7 @@ function isoV4FixSegs(segs){
 
 /* ---------- TmnIsoTry / TmnIsoApply v5：自研健壮前端 + wexIso 兜底 + 全程日志 ---------- */
 try{
-  globalThis.TmnIsoTry=async function(u,h,t){
+  globalThis.TmnIsoTry=async function(u,h,t){var _fl=String(t&&t.body&&t.body.flag||"");if(/UC/i.test(_fl)&&_fl.includes("免登")){try{globalThis.__isoAls&&globalThis.__isoAls.enterWith(true)}catch(_){}ILOG("UC免登 ISO：回原样服务端解析转TS")}else{ILOG("ISO直通：跳过服务端解析，整份镜像交播放器");return ""}
     var T0=Date.now();
     try{
       if(!u)return "";
@@ -39008,7 +39239,7 @@ fetch('/api/logs').then(r => r.json()).then(j => { document.getElementById('logB
 // ===== rename-tags-v1 (appended segment) end =====
 
 // ===== webapp-ports-v1 (appended segment) =====
-// 网页入口三应用独立端口：Apple Music → 5555、Audio Book → 7777、Graphic Novel → 8888。
+// 网页入口三应用独立端口：Apple Music → 1344、Audio Book → 7777、Graphic Novel → 8888。
 // 每端口一个小服务：根路径直达对应应用，其余路径原样转发到猫主服务（ns 实际监听端口），
 // 页面与设置同步走的还是主服务同一套处理，端口只是分应用入口。
 // 卡片/跳转地址的端口由包内窄补丁（DshWebAppPorts）与 dshWebExpose、打开跳转两处消费。
@@ -39016,7 +39247,7 @@ fetch('/api/logs').then(r => r.json()).then(j => { document.getElementById('logB
   'use strict';
   const SEG = 'webapp-ports-v1';
   const http = require('node:http');
-  const PORTS = { music: 5555, audio: 7777, gn: 8888 };
+  const PORTS = { music: 1344, audio: 7777, gn: 8888 };
   const PATHS = { music: '/Music/', audio: '/Book/', gn: '/GN/' };
   const NAMES = { music: 'Apple Music', audio: 'Audio Book', gn: 'Graphic Novel' };
 
@@ -39504,3 +39735,972 @@ log('segment loaded (' + SEG + '), prWrapped=' + prWrapped);
 
 globalThis.__QRDART_TEST = { makePrWrapper, decide, SEG, QR_PANS, FORM_PANS, stats, prWrapped, OWN_PAN_SPIDERS, wrapOwnPanSpider};
 })();
+
+// ===== magnet-film-v9 (appended segment) =====
+// 「Mag 磁力影视」：由 TVBox Python 蜘蛛「高清影视之家光鸭」转换而来的新站源（key=magnet）。
+// 数据源与原 py 一致：手机 Download 目录的磁力合集 xlsx（列 A 备注/B 标题/C 日期/D 大小/E 磁力），
+// 或同目录 JSON 行文件；分类/分组对齐原 py。
+// v3（2026-12-10 Kimura 定版交互，从 v66/v1 段改，不沿用 v67 的播放内轮询）：
+//   点磁力条目进详情，详情按光鸭转存状态分两种形态——
+//   已转存（任务完成、盘里有文件）：详情直接变播放列表（文件夹内视频做集数），点集即签链播放；
+//   未转存：详情一条「光鸭云下载」，点击自动提交磁力（同磁力只提交一次：先查任务列表、
+//   再查 db 提交记录 /magnet/submitted_<btih>，提交前先落记录，绝不重复提交），随即回等待视频，
+//   任务在光鸭服务端后台完成；下次进详情即变播放列表。播放请求不轮询、不阻塞。
+// v4（2026-12-10 Kimura 真机确认 v68 两态流程后定）：删除「磁力」路线，只保留光鸭云下载——
+//   play 里 type=gy/gydl 的签链分支必须排在磁力分支之前（同名 flag 下先按 payload 类型分发）。
+// v5（2026-12-10 Kimura 订正）：已转存播放列表的线路名改回「光鸭原画」（v68 真机确认过的名字）；
+//   未转存的自动提交线仍叫「光鸭云下载」。云盘列表详情同为已转存文件列表，一并用「光鸭原画」。
+// v7（2026-12-10 Kimura 定的清单，从 v69 重做）：Mag 侧与 v5 完全一致（即撤销 v69 的改名）；
+//   新增共用提交对齐发布 globalThis.__MAG_GY_ALIGN——观影 gy(req) 经构建补丁把它的引擎传进来，
+//   本段只接管其中「提交磁力」一个动作：create 请求先经其自身引擎探活（已有文件直接用它的结果），
+//   否则改走本段的 gySubmitOnce（查任务列表+查提交记录、只提交一次、落「磁力影视」文件夹）；
+//   观影的查任务/收集文件/签链/回收等其余方法全部原样透传回它自己的引擎。
+// v8（2026-12-10 18:08 Kimura 真机确认 v72 好了，两处调整）：
+//   ① 观影提交落点文件夹改名：观影的提交落「观影」文件夹（id 缓存 db /guanying/gyDirId），Mag 仍落「磁力影视」；
+//      提交去重记录仍共用。gyEnsureDir/gySubmitOnce 增加 (dirName, dbKey) 参数，默认行为不变。
+//   ② 光鸭云盘点文件出全集列表：gyDirPage 给文件条目 payload 带上 parentId/dirName；
+//      gyDetail 点文件时按 parentId 拉该文件夹全部视频做剧集列表（原为单集），拉不到回退单集。
+// v9（2026-12-10 18:18 Kimura 问文件删除后如何二次提交）：文件被删后自动二次提交再生。
+//   判定沿用包内原引擎语义（createGuangya 的 file-missing）：任务 status=2（completed）但收集不到任何文件 = 文件已删。
+//   gySubmitOnce 增加 force 参数：force 时跳过任务/记录去重直接重提，10 分钟内只许强制一次（lastForceAt 限流）。
+//   Mag：magDetail 检出已删 -> 回提交形态（备注「文件已删除 · 点击重新提交」）；handlePlay 检出已删 -> force 重提后回等待视频。
+//   观影：对齐装饰器在 peek 状态为 file-missing/completed（无文件）时 force 重提——恢复其原引擎的删后再生（回收后重看）。
+// 与原 py 的差异（均为包内既有机制替代，不改变内容与行为）：
+//   1. 光鸭账号不用 py 的 gycookie.json/extend 令牌，改用包内主账号（db /guangyapan，
+//      经 Tk/Rkn 判登录、CFt 调用）——设置页扫码一次即可；未登录时按 v58 规则跳控制台光鸭页签+toast。
+//   2. 离线任务落盘目录不用 py 的外部 parentId 配置，改在账号内建专用文件夹「磁力影视」
+//      （find-or-create，id 缓存 db /magnet.gyDirId；建不了则用根目录）。
+//   3. xlsx 解析用 node:zlib 手写 ZIP 读取 + 正则 XML 解析（包内无 xlsx 库）；
+//      行缓存为整表解析一次 + 磁盘缓存（path+mtime 校验，与 py 同一缓存文件），
+//      不再用 py 的 50 行步进增量读（结果一致、首开更快）。
+//   4. TMDB 海报与原 py 一样默认关闭（py 靠 extend 传 key）；key 可存 db /magnet.tmdbKey 开启。
+// 注册法与 hongguo-koreplay 段一致：重赋值 $Br，Promise resolve 后 push 进总表。
+// 日志前缀 [magYs]，全程日志。
+(function () {
+  if (globalThis.__MAGYS_V9) return;
+  globalThis.__MAGYS_V9 = true;
+  const SEG = 'magnet-film-v9';
+  const log = function () {
+    const a = ['[magYs]'].concat(Array.prototype.map.call(arguments, function (x) { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (e) { return String(x); } }));
+    try { console.log.apply(console, a); } catch (e) {}
+  };
+  const warn = function () {
+    const a = ['[magYs]'].concat(Array.prototype.map.call(arguments, function (x) { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (e) { return String(x); } }));
+    try { console.warn.apply(console, a); } catch (e) {}
+  };
+  const fs = require('node:fs');
+  const zlib = require('node:zlib');
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122 Safari/537.36';
+  const WAIT_VIDEO = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+  const PAGE_SIZE = 60;
+  const CLASSES = [
+    { type_id: 'latest', type_name: '最新入库' },
+    { type_id: '4k', type_name: '4K专区' },
+    { type_id: '1080p', type_name: '1080P' },
+    { type_id: 'remux', type_name: 'REMUX' },
+    { type_id: 'dovi', type_name: '杜比视界' },
+    { type_id: 'hdr', type_name: 'HDR' },
+    { type_id: 'gycloud', type_name: '光鸭云盘' },
+  ];
+  const XLSX_CANDIDATES = [
+    '/storage/emulated/0/Download/高清影视之家_磁力合集.xlsx',
+    '/storage/emulated/0/Download/高清影视之家_去重_磁力合集_20250629..xlsx',
+    '/storage/emulated/0/Download/Operit/cleanOnExit/attachment_1117741472769878179.xlsx',
+  ];
+  const DEF_XLSX = '/storage/emulated/0/Download/高清影视之家_磁力合集.xlsx';
+  const DEF_JSON = '/storage/emulated/0/Download/高清影视之家_光鸭.json';
+  const DEF_CACHE = '/storage/emulated/0/Download/高清影视之家_光鸭_cache.json';
+  const GY_DIR_NAME = '磁力影视';
+
+  function str(v) { return v === undefined || v === null ? '' : String(v); }
+  function obj(v) { return v && typeof v === 'object' ? v : {}; }
+  function clean(s, limit) {
+    let t = str(s).replace(/\s+/g, ' ').replace(/#/g, '＃').replace(/\$/g, '＄').trim();
+    if (limit && t.length > limit) t = t.slice(0, limit);
+    return t;
+  }
+  function b64e(o) {
+    return Buffer.from(JSON.stringify(o === undefined ? {} : o), 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64d(t) {
+    try {
+      let s = str(t).replace(/-/g, '+').replace(/_/g, '/');
+      s += '='.repeat((4 - (s.length % 4)) % 4);
+      return JSON.parse(Buffer.from(s, 'base64').toString('utf8'));
+    } catch (e) { return {}; }
+  }
+  function makeId(typ, data, prefix) { return (prefix || 'wp') + '|' + typ + '|' + b64e(data || {}); }
+  function parseId(vid, prefix) {
+    // id 形如 gy|gydir|<b64>，b64 内容不含 |，按段切分安全
+    const parts = str(vid).split('|');
+    if (parts.length >= 3 && parts[0] === (prefix || 'wp')) return [parts[1], b64d(parts.slice(2).join('|'))];
+    return ['', {}];
+  }
+  function resolvePath(p, fallback) {
+    const raw = str(p).trim() || fallback || '';
+    const cands = [raw, raw.replace(/^\/storage\/emulated\/0\b/, '/sdcard'), raw.replace(/^\/sdcard\b/, '/storage/emulated/0')];
+    for (const c of cands) { try { if (c && fs.existsSync(c)) return c; } catch (e) {} }
+    return cands[1] || raw;
+  }
+  function normalizeMagnet(url) {
+    let u = str(url).trim();
+    try { u = decodeURIComponent(u); } catch (e) {}
+    u = u.replace(/&amp;/g, '&');
+    const m = /(magnet:\?[^\s"'<>]+)/i.exec(u);
+    if (m) u = m[1];
+    if (!/^magnet:\?/i.test(u) && /^[0-9a-fA-F]{32,40}$/.test(u)) u = 'magnet:?xt=urn:btih:' + u;
+    return /urn:btih:/i.test(u) ? u.replace(/\s+/g, '') : '';
+  }
+  function btih(u) { const m = /btih:([a-zA-Z0-9]+)/i.exec(str(u)); return m ? m[1].toLowerCase() : ''; }
+  function fmtSize(n) {
+    let v = Number(n) || 0;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    for (const u of units) { if (v < 1024) return (Math.round(v * 10) / 10).toString().replace(/\.0$/, '') + u; v /= 1024; }
+    return (Math.round(v * 10) / 10) + 'PB';
+  }
+  function quality(text) {
+    const t = str(text).toLowerCase(); const tags = [];
+    const pairs = [['2160p', '4K'], ['4k', '4K'], ['1080p', '1080P'], ['remux', 'REMUX'], ['dovi', '杜比'], ['dolby', '杜比'], ['hdr', 'HDR']];
+    for (const [k, v] of pairs) if (t.includes(k) && !tags.includes(v)) tags.push(v);
+    return tags.join('/') || '磁力';
+  }
+  function nameYear(remark, title) {
+    let s = str(remark || title || '资源'); let year = '';
+    const m = /^\s*(19\d{2}|20\d{2})[.\s_-]+(.+)/.exec(s);
+    if (m) { year = m[1]; s = m[2]; }
+    else { const m2 = /(?:^|[^0-9])(19\d{2}|20\d{2})(?:[^0-9]|$)/.exec(str(title || '')); year = m2 ? m2[1] : ''; }
+    s = s.replace(/\([^)]*\)/g, '');
+    s = s.split(/[\[【]/)[0];
+    s = s.replace(/\.(1080p|2160p|720p|BluRay|WEB-DL|UHD|REMUX).*$/i, '');
+    return [clean(s || remark || '资源', 80), year];
+  }
+
+  // ---------- 最小 ZIP 读取（xlsx 本质是 zip） ----------
+  function unzipEntries(buf) {
+    let eocd = -1;
+    const min = Math.max(0, buf.length - 65557);
+    for (let i = buf.length - 22; i >= min; i--) { if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; } }
+    if (eocd < 0) throw new Error('not a zip file');
+    const count = buf.readUInt16LE(eocd + 10);
+    let off = buf.readUInt32LE(eocd + 16);
+    const files = new Map(); const order = [];
+    for (let n = 0; n < count; n++) {
+      if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
+      const method = buf.readUInt16LE(off + 10);
+      const csize = buf.readUInt32LE(off + 20);
+      const nameLen = buf.readUInt16LE(off + 28);
+      const extraLen = buf.readUInt16LE(off + 30);
+      const commentLen = buf.readUInt16LE(off + 32);
+      const lho = buf.readUInt32LE(off + 42);
+      const name = buf.toString('utf8', off + 46, off + 46 + nameLen);
+      const lnameLen = buf.readUInt16LE(lho + 26);
+      const lextraLen = buf.readUInt16LE(lho + 28);
+      const dataOff = lho + 30 + lnameLen + lextraLen;
+      const comp = buf.subarray(dataOff, dataOff + csize);
+      let data = null;
+      try { data = method === 0 ? Buffer.from(comp) : method === 8 ? zlib.inflateRawSync(comp) : null; } catch (e) { data = null; }
+      if (data) { files.set(name, data); order.push(name); }
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return { files, order };
+  }
+  function xmlUnescape(s) {
+    return str(s)
+      .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch (e) { return m; } })
+      .replace(/&#(\d+);/g, (m, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch (e) { return m; } })
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+  function parseSharedStrings(xml) {
+    const out = [];
+    const siRe = /<si>([\s\S]*?)<\/si>/g; let m;
+    while ((m = siRe.exec(xml))) {
+      let txt = '';
+      const tRe = /<t[^>]*>([^<]*)<\/t>/g; let tm;
+      while ((tm = tRe.exec(m[1]))) txt += xmlUnescape(tm[1]);
+      out.push(txt);
+    }
+    return out;
+  }
+  function rowsFromSheet(sheetXml, shared) {
+    const rows = [];
+    const rowRe = /<row\b([^>]*)>([\s\S]*?)<\/row>/g; let rm; let autoRn = 0;
+    while ((rm = rowRe.exec(sheetXml))) {
+      autoRn++;
+      const rAttr = /\br="(\d+)"/.exec(rm[1]);
+      const rn = rAttr ? Number(rAttr[1]) : autoRn;
+      if (rn <= 1) continue;
+      const vals = {};
+      const cRe = /<c\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g; let cm;
+      while ((cm = cRe.exec(rm[2]))) {
+        const attrs = cm[1]; const inner = cm[2] || '';
+        const refM = /\br="([A-Z]+)\d+"/.exec(attrs);
+        if (!refM) continue;
+        const col = refM[1];
+        const tM = /\bt="(\w+)"/.exec(attrs);
+        const t = tM ? tM[1] : '';
+        let val = '';
+        const vM = /<v>([^<]*)<\/v>/.exec(inner);
+        if (vM) val = xmlUnescape(vM[1]);
+        if (t === 's' && /^\d+$/.test(val) && Number(val) < shared.length) val = shared[Number(val)];
+        else if (inner.includes('<is>')) {
+          let txt = ''; const tRe = /<t[^>]*>([^<]*)<\/t>/g; let tm;
+          while ((tm = tRe.exec(inner))) txt += xmlUnescape(tm[1]);
+          val = txt;
+        }
+        vals[col] = val || '';
+      }
+      const link = normalizeMagnet(vals.E || '');
+      if (!link) continue;
+      const remark = clean(vals.A || vals.B || '资源', 200);
+      const [name, year] = nameYear(remark, vals.B || '');
+      rows.push({ remark, name, year, title: vals.B || remark, date: vals.C || '', size: vals.D || '', link });
+    }
+    return rows;
+  }
+  function parseXlsxBuffer(buf) {
+    const { files, order } = unzipEntries(buf);
+    let shared = [];
+    if (files.has('xl/sharedStrings.xml')) shared = parseSharedStrings(files.get('xl/sharedStrings.xml').toString('utf8'));
+    const sheetName = order.find((n) => n.startsWith('xl/worksheets/sheet'));
+    if (!sheetName) throw new Error('no worksheet in xlsx');
+    return rowsFromSheet(files.get(sheetName).toString('utf8'), shared);
+  }
+
+  // ---------- 配置与行数据 ----------
+  const state = { rows: null, rowsFrom: '', tmdbCache: new Map(), gyApiImpl: null, testRows: null };
+  async function readCfg(server) {
+    let d = {};
+    try { d = (await server.db.getObjectDefault('/magnet', {})) || {}; } catch (e) {}
+    return {
+      xlsxPath: str(d.xlsxPath || ''),
+      jsonPath: str(d.jsonPath || '') || DEF_JSON,
+      cacheFile: str(d.cacheFile || '') || DEF_CACHE,
+      tmdbKey: str(d.tmdbKey || ''),
+      tmdbLang: str(d.tmdbLang || '') || 'zh-CN',
+    };
+  }
+  function findXlsx(cfg) {
+    if (cfg.xlsxPath) { const p = resolvePath(cfg.xlsxPath, cfg.xlsxPath); try { if (fs.existsSync(p)) return p; } catch (e) {} }
+    for (const c of XLSX_CANDIDATES) { const p = resolvePath(c, c); try { if (fs.existsSync(p)) return p; } catch (e) {} }
+    return resolvePath(DEF_XLSX, DEF_XLSX);
+  }
+  async function loadRows(server, force) {
+    if (state.testRows) return state.testRows;
+    if (state.rows && !force) return state.rows;
+    const cfg = await readCfg(server);
+    // 1) JSON 行文件（与 py 同优先级）
+    try {
+      const jp = resolvePath(cfg.jsonPath, cfg.jsonPath);
+      if (fs.existsSync(jp)) {
+        const d = JSON.parse(fs.readFileSync(jp, 'utf8'));
+        const rows = Array.isArray(d) ? d : (Array.isArray(d.rows) ? d.rows : []);
+        if (rows.length) { state.rows = rows; state.rowsFrom = 'json:' + jp; log('rows loaded', rows.length, 'from', state.rowsFrom); return rows; }
+      }
+    } catch (e) { warn('json rows load failed', e && e.message); }
+    const xlsxPath = findXlsx(cfg);
+    // 2) 磁盘缓存（path+mtime 与 py 同规则）
+    let mtime = 0;
+    try { mtime = fs.statSync(xlsxPath).mtimeMs; } catch (e) {}
+    if (mtime) {
+      try {
+        const cp = resolvePath(cfg.cacheFile, cfg.cacheFile);
+        if (fs.existsSync(cp)) {
+          const d = JSON.parse(fs.readFileSync(cp, 'utf8'));
+          if (d && d.path === xlsxPath && Number(d.mtime) === Number(mtime) && Array.isArray(d.rows) && d.rows.length) {
+            state.rows = d.rows; state.rowsFrom = 'cache:' + cp;
+            log('rows loaded', d.rows.length, 'from', state.rowsFrom);
+            return d.rows;
+          }
+        }
+      } catch (e) { warn('rows cache load failed', e && e.message); }
+    }
+    // 3) 解析 xlsx
+    let rows = [];
+    try {
+      const buf = fs.readFileSync(xlsxPath);
+      rows = parseXlsxBuffer(buf);
+      log('rows parsed', rows.length, 'from xlsx', xlsxPath, 'bytes', buf.length);
+    } catch (e) { warn('xlsx parse failed', xlsxPath, e && e.message); }
+    if (rows.length && mtime) {
+      try {
+        const cp = resolvePath(cfg.cacheFile, cfg.cacheFile);
+        fs.writeFileSync(cp, JSON.stringify({ path: xlsxPath, mtime, complete: true, rows }), 'utf8');
+      } catch (e) {}
+    }
+    state.rows = rows; state.rowsFrom = 'xlsx:' + xlsxPath;
+    return rows;
+  }
+
+  // ---------- TMDB 海报（默认关，db /magnet.tmdbKey 开启；逻辑对齐原 py） ----------
+  async function tmdbPic(server, name, year) {
+    const rows = state.rows || [];
+    for (const x of rows) if ((x.name || '') === name && str(x.year || '') === str(year || '') && x.pic) return x.pic;
+    const ck = 'tmdb|' + name + '|' + year;
+    if (state.tmdbCache.has(ck)) return state.tmdbCache.get(ck);
+    let pic = '';
+    const cfg = await readCfg(server);
+    if (cfg.tmdbKey && name) {
+      try {
+        const r = await Se.get('https://api.themoviedb.org/3/search/movie', {
+          params: { api_key: cfg.tmdbKey, language: cfg.tmdbLang, query: name, year: str(year || '') || undefined },
+          headers: { 'User-Agent': UA }, timeout: 5e3, validateStatus: () => true,
+        });
+        const item = r && r.data && Array.isArray(r.data.results) ? r.data.results[0] : null;
+        if (item && item.poster_path) pic = 'https://image.tmdb.org/t/p/w500' + item.poster_path;
+      } catch (e) {}
+    }
+    state.tmdbCache.set(ck, pic);
+    return pic;
+  }
+
+  // ---------- 分组与分页（对齐原 py _build_movie_page / _page_items） ----------
+  async function buildMoviePage(server, rows, page, fast) {
+    const groups = new Map();
+    for (const x of rows) {
+      const key = (x.name || '资源') + '|' + str(x.year || '');
+      if (!groups.has(key)) groups.set(key, { name: x.name || '资源', year: x.year || '', items: [], date: x.date || '' });
+      const g = groups.get(key);
+      g.items.push(x);
+      if (str(x.date || '') > str(g.date || '')) g.date = x.date || '';
+    }
+    const arr = Array.from(groups.values());
+    arr.sort((a, b) => (str(a.date || '') < str(b.date || '') ? 1 : str(a.date || '') > str(b.date || '') ? -1 : 0));
+    const total = arr.length;
+    const pc = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const pg = Math.max(1, Math.min(Number(page) || 1, pc));
+    const part = arr.slice((pg - 1) * PAGE_SIZE, pg * PAGE_SIZE);
+    const list = [];
+    for (const g of part) {
+      const pic = fast ? ((g.items[0] && g.items[0].pic) || '') : await tmdbPic(server, g.name, g.year);
+      list.push({
+        vod_id: 'movie|' + b64e({ name: g.name, year: g.year }),
+        vod_name: clean(g.name),
+        vod_pic: pic,
+        vod_remarks: (g.items.length + '条 ' + (g.year || '')).trim(),
+        vod_content: '共' + g.items.length + '条磁力',
+        vod_tag: 'folder',
+      });
+    }
+    return { list, page: pg, pagecount: pc, limit: PAGE_SIZE, total };
+  }
+  async function pageItems(server, tid, page, fast) {
+    const rows = await loadRows(server);
+    const t = str(tid || 'latest').toLowerCase();
+    const alias = { '4k': ['4k', '2160p', 'uhd'], '1080p': ['1080p', '1080'], remux: ['remux'], dovi: ['dovi', 'dolby vision', '杜比视界'], hdr: ['hdr', 'hdr10'] };
+    let use = rows;
+    if (!['latest', 'all'].includes(t)) {
+      const keys = alias[t] || [t];
+      use = rows.filter((x) => keys.some((k) => (str(x.title || '') + ' ' + str(x.remark || '')).toLowerCase().includes(k)));
+    }
+    return buildMoviePage(server, use, page, !!fast);
+  }
+  async function movieGroupPage(req, tid) {
+    const server = req.server;
+    const data = b64d(tid.slice(tid.indexOf('|') + 1));
+    const name = data.name || '资源';
+    const year = str(data.year || '');
+    const rows = (await loadRows(server)).filter((x) => (x.name || '') === name && str(x.year || '') === year);
+    const pic = await tmdbPic(server, name, year);
+    // 已登录时一次拉任务表，给每个条目标转存状态（已转存的点开就是播放列表）
+    let taskMap = new Map();
+    if (await gyLogged(req)) taskMap = await gyTaskMap(server);
+    const list = [];
+    rows.slice(0, 120).forEach((x, i) => {
+      const u = normalizeMagnet(x.link || '');
+      const title = clean((i + 1).toString().padStart(2, '0') + '. ' + (x.size || '') + ' ' + quality(x.title || x.remark || ''), 80);
+      const t = taskMap.get(btih(u));
+      const remarks = t && t.fileId ? '已转存 · 点开播放' : t && t.found ? '转存中' : (x.date || btih(u).slice(0, 12));
+      list.push({
+        vod_id: 'mag|' + b64e({ name, url: u, title: x.title, size: x.size, pic }),
+        vod_name: title,
+        vod_pic: pic,
+        vod_remarks: remarks,
+        vod_content: x.title || u,
+      });
+    });
+    return { list, page: 1, pagecount: 1, limit: list.length, total: list.length };
+  }
+  function magnetEpisodes(rows, pic, name) {
+    return rows.slice(0, 120).map((x, i) => {
+      const u = normalizeMagnet(x.link || '');
+      const title = clean((i + 1).toString().padStart(2, '0') + '. ' + (x.size || '') + ' ' + quality(x.title || x.remark || ''), 80);
+      return title + '$' + b64e({ type: 'magnet', name, url: u, title: x.title, size: x.size, pic });
+    });
+  }
+  async function movieDetail(server, vid) {
+    const data = b64d(vid.slice(vid.indexOf('|') + 1));
+    const name = data.name || '资源';
+    const year = str(data.year || '');
+    const rows = (await loadRows(server)).filter((x) => (x.name || '') === name && str(x.year || '') === year);
+    const pic = await tmdbPic(server, name, year);
+    const eps = magnetEpisodes(rows, pic, name);
+    const line = eps.length ? eps.join('#') : '等待视频$__WAIT__';
+    return {
+      list: [{
+        vod_id: vid,
+        vod_name: name + (year ? ' (' + year + ')' : ''),
+        vod_pic: pic,
+        vod_remarks: rows.length + '条磁力',
+        vod_content: rows.slice(0, 20).map((x) => (x.size || '') + ' ' + (x.title || '')).join('\n'),
+        vod_play_from: '光鸭云下载',
+        vod_play_url: line,
+      }],
+    };
+  }
+  // 单磁力详情：按转存状态分形态——已转存直接变播放列表；未转存给一条自动提交集。
+  async function magDetail(req, vid) {
+    const server = req.server;
+    const data = b64d(vid.slice(vid.indexOf('|') + 1));
+    const name = clean(data.name || '磁力');
+    const pic = data.pic || '';
+    const u = normalizeMagnet(data.url || '');
+    let lines = null;
+    const epName = clean((data.size || '') + ' ' + quality(data.title || ''), 80) || '光鸭云下载';
+    const submitLine = (remarks) => ({
+      from: '光鸭云下载',
+      url: epName + '$' + b64e({ type: 'magnet', name, url: u, title: data.title, size: data.size, pic }),
+      remarks,
+    });
+    if (u && (await gyLogged(req))) {
+      const rec = await gyStatusByLink(server, u);
+      const fid = rec.fileId || rec.file_id || '';
+      if (fid) {
+        const files = await gyCollectFiles(server, fid);
+        if (files.length) lines = { from: '光鸭原画', url: files.map((x) => gyEpLine(x, pic)).join('#'), remarks: '已转存 · 共' + files.length + '集' };
+        else if (Number(rec.status) === 2) lines = submitLine('文件已删除 · 点击重新提交');
+        else lines = { from: '光鸭原画', url: '播放$' + b64e({ type: 'gy', fileId: fid, gcid: '', pic }), remarks: '已转存' };
+      }
+    }
+    if (!lines) lines = submitLine('未转存 · 点击自动提交');
+    log('mag detail', name, '->', lines.from, lines.remarks);
+    return {
+      list: [{
+        vod_id: vid,
+        vod_name: name,
+        vod_pic: pic,
+        vod_remarks: lines.remarks,
+        vod_content: data.title || u,
+        vod_play_from: lines.from,
+        vod_play_url: lines.url,
+      }],
+    };
+  }
+
+  // ---------- 光鸭账号层（包内 CFt/Tk/Rkn；测试可用 __MAGYS_TEST.setGyApi 替换） ----------
+  async function gyApi(server, path, body) {
+    if (state.gyApiImpl) return state.gyApiImpl(path, body, server);
+    return (await CFt(path, body)) || {};
+  }
+  async function gyApiData(server, path, body) {
+    const r = await gyApi(server, path, body);
+    return (r && r.data) || {};
+  }
+  async function gyLogged(req) {
+    // 注意：包内 Tk 读的是 req.server.db（入参是请求对象，不是 server 本身）
+    try { await Tk(req); return !!Rkn(); } catch (e) { return false; }
+  }
+  async function gyJumpLogin(req) {
+    const send = req && req.server && req.server.messageToDart;
+    if (typeof send !== 'function') { log('gy not logged, no dart bridge'); return false; }
+    const host = (req.headers && req.headers.host) || '';
+    try { await send({ action: 'toast', opt: { message: '光鸭未登录，请扫码登录', duration: 3000 } }); } catch (e) {}
+    try { await send({ action: 'openInternalWebview', opt: { url: 'http://' + host + '/website/?tab=guangyapan' } }); } catch (e) {}
+    log('gy not logged -> jump console tab guangyapan');
+    return true;
+  }
+  function gyIsDir(x) { return Number((x && x.resType) || 0) === 2; }
+  function gyIsVideo(x) {
+    if (!x) return false;
+    const e = str(x.ext || x.fileName || '').toLowerCase();
+    const m = str(x.mineType || '').toLowerCase();
+    return Number(x.fileType || 0) === 2 || m.includes('video') || /\.(mp4|mkv|m3u8|ts|webm|mov|avi|flv|wmv|rmvb)$/.test(e);
+  }
+  async function gyList(server, parentId, page) {
+    const body = { parentId: str(parentId || ''), page: Math.max(0, (Number(page) || 1) - 1), pageSize: PAGE_SIZE };
+    let d = {};
+    try { d = await gyApiData(server, '/userres/v1/file/get_file_list', body); } catch (e) { warn('gy list failed', e && e.message); }
+    if (!Array.isArray(d.list)) {
+      try {
+        const d2 = await gyApiData(server, '/nd.bizuserres.s/v1/file/get_file_list', Object.assign({}, body, { orderBy: 0, sortType: 0 }));
+        if (Array.isArray(d2.list)) d = d2;
+      } catch (e) { warn('gy list nd failed', e && e.message); }
+    }
+    return { arr: Array.isArray(d.list) ? d.list : [], total: Number(d.total) || 0 };
+  }
+  async function gyEnsureDir(server, dirName, dbKey) {
+    const db = server.db;
+    const wantName = dirName || GY_DIR_NAME;
+    const key = dbKey || '/magnet/gyDirId';
+    const slash = key.lastIndexOf('/');
+    const parentPath = slash > 0 ? key.slice(0, slash) : '/magnet';
+    const leaf = key.slice(slash + 1) || 'gyDirId';
+    try {
+      const cfg = (await db.getObjectDefault(parentPath, {})) || {};
+      if (cfg[leaf]) return str(cfg[leaf]);
+    } catch (e) {}
+    for (const p of ['/nd.bizuserres.s/v1/file/create_dir', '/userres/v1/file/create_dir']) {
+      try {
+        const d = await gyApiData(server, p, { dirName: wantName, parentId: '', failIfNameExist: false });
+        const id = d.fileId || d.dirId || d.id || '';
+        if (id) { try { await db.push(key, str(id)); } catch (e) {} log('gy dir created', wantName, p, id); return str(id); }
+      } catch (e) { warn('gy create_dir failed', p, e && e.message); }
+    }
+    try {
+      const { arr } = await gyList(server, '', 1);
+      for (const x of arr) {
+        if (gyIsDir(x) && (x.fileName || x.name) === wantName) {
+          const id = str(x.fileId || '');
+          if (id) { try { await db.push(key, id); } catch (e) {} log('gy dir found', wantName, id); return id; }
+        }
+      }
+    } catch (e) { warn('gy dir find failed', e && e.message); }
+    log('gy dir unavailable, fallback root', wantName);
+    return '';
+  }
+  async function gyDownloadUrl(server, fileId, gcid) {
+    if (!fileId) return '';
+    const tries = gcid
+      ? [['/userres/v1/file/get_vod_download_url', { fileId, gcid }], ['/nd.bizuserres.s/v1/file/get_vod_download_url', { fileId, gcid }], ['/userres/v1/get_res_download_url', { fileId }]]
+      : [['/userres/v1/get_res_download_url', { fileId }], ['/nd.bizuserres.s/v1/get_res_download_url', { fileId }]];
+    for (const [p, b] of tries) {
+      try {
+        const d = await gyApiData(server, p, b);
+        const u = d.signedURL || d.url || d.downloadUrl || '';
+        if (u) { log('gy sign ok', p, 'fileId', fileId); return u; }
+      } catch (e) { warn('gy sign failed', p, e && e.message); }
+    }
+    return '';
+  }
+  async function gyStatusByLink(server, magnet) {
+    const key = btih(magnet);
+    if (!key) return {};
+    try {
+      const d = await gyApiData(server, '/cloudcollection/v1/list_task', { page: 0, pageSize: 100 });
+      const list = Array.isArray(d.list) ? d.list : [];
+      for (const x of list) {
+        const res = str(x.res || x.url || '').toLowerCase();
+        if (res.includes(key)) { log('gy task found for', key.slice(0, 12), 'status', x.status, 'fileId', x.fileId || x.file_id || ''); return { fileId: x.fileId || x.file_id || '', status: Number(x.status) || 0, found: true }; }
+      }
+    } catch (e) { warn('gy list_task failed', e && e.message); }
+    return {};
+  }
+  // 一次拉任务列表，建成 btih -> 任务 的映射（列表页/详情页批量判状态用）
+  async function gyTaskMap(server) {
+    const map = new Map();
+    try {
+      const d = await gyApiData(server, '/cloudcollection/v1/list_task', { page: 0, pageSize: 100 });
+      const list = Array.isArray(d.list) ? d.list : [];
+      for (const x of list) {
+        const key = btih(str(x.res || x.url || ''));
+        if (key && !map.has(key)) map.set(key, { fileId: x.fileId || x.file_id || '', status: Number(x.status) || 0, found: true });
+      }
+    } catch (e) { warn('gy task map failed', e && e.message); }
+    return map;
+  }
+  // 只提交一次：任务列表已有该磁力任务、或 db 有成功提交记录，都不再提交；
+  // 提交前先落记录（pending），接口确认后标 ok；失败记录 10 分钟后允许重试一次（覆盖旧记录）。
+  // force（文件已删后的二次提交）：跳过去重直接重提，10 分钟内只许强制一次（lastForceAt 限流，防循环提交）。
+  async function gySubmitOnce(server, magnet, name, dirName, dbKey, force) {
+    const key = btih(magnet);
+    if (!key) return { submitted: false, why: 'no-btih' };
+    const dbPath = '/magnet/submitted_' + key;
+    let old = null;
+    try { old = await server.db.getObjectDefault(dbPath, null); } catch (e) {}
+    const rec = await gyStatusByLink(server, magnet);
+    if (force) {
+      if (old && old.lastForceAt && Date.now() - Number(old.lastForceAt) < 10 * 60 * 1000) { log('force resubmit skip (too soon)', key.slice(0, 12)); return { submitted: false, why: 'force-too-soon', rec }; }
+      log('force resubmit (file gone)', key.slice(0, 12), 'task status', rec.status);
+    } else {
+      if (rec.found) { log('submit skip (task exists)', key.slice(0, 12), 'status', rec.status); return { submitted: false, why: 'task-exists', rec }; }
+      if (old && old.ok) { log('submit skip (db record ok)', key.slice(0, 12)); return { submitted: false, why: 'db-record' }; }
+      if (old && !old.ok && Date.now() - Number(old.at || 0) < 10 * 60 * 1000) { log('submit skip (recent failed record)', key.slice(0, 12)); return { submitted: false, why: 'db-record-recent' }; }
+    }
+    const stamp = force ? { lastForceAt: Date.now() } : (old && old.lastForceAt ? { lastForceAt: old.lastForceAt } : {});
+    try { await server.db.push(dbPath, Object.assign({ at: Date.now(), ok: false, name: clean(name, 120) }, stamp)); } catch (e) {}
+    const dirId = await gyEnsureDir(server, dirName, dbKey);
+    let d = {};
+    try { d = await gyApiData(server, '/cloudcollection/v1/create_task', { url: magnet, parentId: dirId, newName: clean(name, 120) }); }
+    catch (e) { warn('gy submit failed', e && e.message); }
+    const okSubmit = !!(d && (d.taskId || d.task_id || d.id));
+    log('gy submit', force ? '(force)' : '', key.slice(0, 12), 'ok', okSubmit, '->', JSON.stringify(d || {}).slice(0, 200));
+    try { await server.db.push(dbPath, Object.assign({ at: Date.now(), ok: okSubmit, name: clean(name, 120) }, stamp)); } catch (e) {}
+    return { submitted: true, ok: okSubmit, rec };
+  }
+  function natParts(name) { return str(name || '').split(/(\d+)/).map((p) => (/^\d+$/.test(p) ? p.padStart(12, '0') : p.toLowerCase())); }
+  async function gyVideoList(server, parentId) {
+    let arr = [];
+    for (let page = 1; page <= 10; page++) {
+      const { arr: a, total } = await gyList(server, parentId, page);
+      if (!a.length) break;
+      arr = arr.concat(a);
+      if (arr.length >= total || a.length < PAGE_SIZE) break;
+    }
+    arr = arr.filter((x) => x && typeof x === 'object' && gyIsVideo(x));
+    arr.sort((x, y) => {
+      const ka = natParts(x.fileName), kb = natParts(y.fileName);
+      for (let i = 0; i < Math.max(ka.length, kb.length); i++) { const d = String(ka[i] || '').localeCompare(String(kb[i] || '')); if (d) return d; }
+      return 0;
+    });
+    return arr;
+  }
+  function gyEpLine(x, pic) {
+    const nm = clean(str(x.fileName || '视频').replace(/\.(mp4|mkv|m3u8|ts|webm|mov|avi|flv|wmv|rmvb)$/i, ''), 80);
+    return nm + '$' + b64e({ type: 'gy', fileId: x.fileId, gcid: x.gcid, pic: x.thumbnail || pic || '' });
+  }
+  async function gyLineFromFolder(server, fid, pic) {
+    if (!fid) return [];
+    const arr = await gyVideoList(server, fid);
+    return arr.map((x) => gyEpLine(x, pic || ''));
+  }
+  async function gyFileDetail(server, fileId) {
+    for (const p of ['/userres/v1/file/get_file_detail', '/nd.bizuserres.s/v1/file/get_file_detail']) {
+      try {
+        const d = await gyApiData(server, p, { fileId });
+        if (d && (d.fileId || d.id)) return { fileName: d.fileName || d.name || '', fileId: d.fileId || d.id || '', fileSize: Number(d.fileSize || d.size) || 0, gcid: d.gcid || '', resType: d.resType, fileType: d.fileType, thumbnail: d.thumbnail || '', fileDeleted: d.fileDeleted === true || d.deleted === true };
+      } catch (e) {}
+    }
+    return null;
+  }
+  // 收集转存产物：单文件种子先验 detail；文件夹递归走（深度 6、上限 500），自然序
+  async function gyCollectFiles(server, fid) {
+    if (!fid) return [];
+    const one = await gyFileDetail(server, fid);
+    if (one && !one.fileDeleted && !gyIsDir(one) && gyIsVideo(one)) return [one];
+    const out = [];
+    async function walk(parent, depth) {
+      if (!parent || depth > 6 || out.length >= 500) return;
+      for (let page = 1; page <= 10 && out.length < 500; page++) {
+        const { arr, total } = await gyList(server, parent, page);
+        if (!arr.length) break;
+        const dirs = [];
+        for (const x of arr) {
+          if (x.fileDeleted === true || x.deleted === true) continue;
+          if (gyIsVideo(x)) out.push(x);
+          else if (gyIsDir(x)) dirs.push(x);
+          if (out.length >= 500) break;
+        }
+        for (const d of dirs) { if (out.length >= 500) break; await walk(d.fileId, depth + 1); }
+        if (arr.length >= total || arr.length < PAGE_SIZE) break;
+      }
+    }
+    await walk(fid, 0);
+    out.sort((x, y) => { const a = natParts(x.fileName), b = natParts(y.fileName); for (let i = 0; i < Math.max(a.length, b.length); i++) { const dd = String(a[i] || '').localeCompare(String(b[i] || '')); if (dd) return dd; } return 0; });
+    return out;
+  }
+  async function gyDirPage(server, data, page) {
+    const { arr, total } = await gyList(server, data.parentId, page);
+    const list = [];
+    for (const x of arr) {
+      const name = clean(x.fileName || '资源');
+      const pic = x.thumbnail || data.pic || '';
+      if (gyIsDir(x)) {
+        list.push({ vod_id: makeId('gydir', { parentId: x.fileId, name, pic }, 'gy'), vod_name: '📁 ' + name, vod_pic: pic, vod_remarks: '文件夹', vod_tag: 'folder' });
+      } else if (gyIsVideo(x)) {
+        list.push({ vod_id: makeId('gyfile', Object.assign({}, x, { parentId: str(data.parentId || ''), dirName: clean(data.name || '') }), 'gy'), vod_name: '▶ ' + name, vod_pic: pic, vod_remarks: fmtSize(x.fileSize), vod_tag: 'file' });
+      }
+    }
+    const pc = Math.max(1, Math.ceil((total || arr.length) / PAGE_SIZE));
+    return { list, page: Number(page) || 1, pagecount: pc, limit: PAGE_SIZE, total: total || list.length };
+  }
+  async function gyDetail(server, vid, typ, d) {
+    let arr, name, pic;
+    if (typ === 'gydir') {
+      arr = await gyVideoList(server, d.parentId);
+      name = clean(d.name || '光鸭合集');
+      pic = d.pic || (arr[0] && arr[0].thumbnail) || '';
+    } else {
+      // 点文件夹里的任意文件 -> 全集列表（按 parentId 拉该文件夹全部视频）；拉不到回退单集
+      arr = [];
+      if ('parentId' in d) { try { arr = await gyVideoList(server, str(d.parentId || '')); } catch (e) { arr = []; } }
+      if (!arr.length) arr = [d];
+      name = clean(d.dirName || str(d.fileName || d.name || '光鸭视频').replace(/\.[^.]+$/, ''));
+      pic = d.thumbnail || (arr[0] && arr[0].thumbnail) || '';
+      log('gyfile detail full list', arr.length, 'eps parentId', str(d.parentId || ''));
+    }
+    const urls = arr.map((x) => gyEpLine(x, pic));
+    return {
+      list: [{
+        vod_id: vid, vod_name: name, vod_pic: pic,
+        vod_remarks: '共' + urls.length + '集', vod_content: name,
+        vod_play_from: '光鸭原画',
+        vod_play_url: urls.length ? urls.join('#') : '等待视频$__WAIT__',
+      }],
+    };
+  }
+
+  // ---------- 路由处理 ----------
+  async function handleHome(req) {
+    const r = await pageItems(req.server, 'latest', 1, true);
+    log('home list', r.list.length, 'total groups', r.total, 'rows from', state.rowsFrom);
+    return { class: CLASSES, filters: {}, list: r.list.slice(0, 30) };
+  }
+  async function handleCategory(req) {
+    const body = (req && req.body) || {};
+    const tid = str(body.id || 'latest');
+    const page = Math.max(1, Number(body.page) || 1);
+    log('category', tid, 'page', page);
+    if (tid === 'gycloud') {
+      if (!(await gyLogged(req))) { log('gycloud: not logged, empty'); return { list: [], page, pagecount: 1, limit: PAGE_SIZE, total: 0 }; }
+      let root = '';
+      try { const cfg = (await req.server.db.getObjectDefault('/magnet', {})) || {}; root = str(cfg.gyDirId || ''); } catch (e) {}
+      return gyDirPage(req.server, { parentId: root }, page);
+    }
+    if (tid.startsWith('movie|')) return movieGroupPage(req, tid);
+    if (tid.startsWith('gy|')) {
+      const pr = parseId(tid, 'gy');
+      if (pr[0] === 'gydir') {
+        if (!(await gyLogged(req))) return { list: [], page, pagecount: 1, limit: PAGE_SIZE, total: 0 };
+        return gyDirPage(req.server, pr[1], page);
+      }
+      return { list: [], page, pagecount: 1, limit: PAGE_SIZE, total: 0 };
+    }
+    return pageItems(req.server, tid, page, false);
+  }
+  async function handleDetail(req) {
+    const body = (req && req.body) || {};
+    const vid = str(Array.isArray(body.id) ? body.id[0] : (body.id || ''));
+    log('detail', vid.slice(0, 60));
+    if (vid.startsWith('mag|')) return magDetail(req, vid);
+    if (vid.startsWith('movie|')) return movieDetail(req.server, vid);
+    if (vid.startsWith('gy|')) {
+      const pr = parseId(vid, 'gy');
+      if (pr[0] === 'gyfile' || pr[0] === 'gydir') return gyDetail(req.server, vid, pr[0], pr[1]);
+    }
+    return { list: [] };
+  }
+  async function handleSearch(req) {
+    const body = (req && req.body) || {};
+    const wd = str(body.wd || '').trim().toLowerCase();
+    const page = Math.max(1, Number(body.page) || 1);
+    const rows = await loadRows(req.server);
+    const matched = wd ? rows.filter((x) => (str(x.name) + ' ' + str(x.title) + ' ' + str(x.remark)).toLowerCase().includes(wd)) : rows;
+    log('search', wd, 'hits', matched.length);
+    return buildMoviePage(req.server, matched, page, false);
+  }
+  function waitShape() { return { parse: 0, playUrl: '', url: WAIT_VIDEO, header: { 'User-Agent': UA } }; }
+  async function handlePlay(req) {
+    const body = (req && req.body) || {};
+    const flag = str(body.flag || '');
+    let pid = str(body.id || '');
+    if (pid.includes('$')) pid = pid.split('$').pop();
+    const data = b64d(pid);
+    const isObj = data && typeof data === 'object' && Object.keys(data).length > 0;
+    log('play flag', flag, 'type', isObj ? (data.type || '') : '', 'name', isObj ? (data.name || '') : '');
+    const sign = async (fileId, gcid) => {
+      const u = await gyDownloadUrl(req.server, fileId, gcid);
+      return u ? { parse: 0, playUrl: '', url: u, header: { 'User-Agent': UA, Referer: 'https://www.guangyapan.com/' } } : waitShape();
+    };
+    const needGy = flag === '光鸭云下载' || (isObj && (data.type === 'gy' || data.type === 'gydl'));
+    if (needGy && !(await gyLogged(req))) { await gyJumpLogin(req); return waitShape(); }
+    if (flag === '光鸭云下载') {
+      // 已转存列表/云盘列表的集 payload 是 gy/gydl 类型，同名 flag 下先按类型签链，别当磁力处理
+      if (isObj && (data.type === 'gy' || data.type === 'gydl')) return sign(data.fileId, data.gcid);
+      const u = normalizeMagnet(isObj ? data.url : pid);
+      if (!u) return waitShape();
+      // 已转存：收集文件签首集播；任务完成但文件已删 -> 强制二次提交再生，回等待视频
+      const rec = await gyStatusByLink(req.server, u);
+      const fid = rec.fileId || rec.file_id || '';
+      if (fid) {
+        const files = await gyCollectFiles(req.server, fid);
+        if (files.length) return sign(files[0].fileId, files[0].gcid);
+        const direct = await gyDownloadUrl(req.server, fid, '');
+        if (direct) return { parse: 0, playUrl: '', url: direct, header: { 'User-Agent': UA, Referer: 'https://www.guangyapan.com/' } };
+        if (Number(rec.status) === 2) {
+          const r = await gySubmitOnce(req.server, u, (isObj && data.name) || '光鸭云下载', undefined, undefined, true);
+          log('play file gone -> force resubmit', JSON.stringify(r).slice(0, 160));
+        }
+        return waitShape();
+      }
+      // 未转存：只提交一次（任务/记录双重去重），立即回等待视频，不在播放请求里轮询
+      const r = await gySubmitOnce(req.server, u, (isObj && data.name) || '光鸭云下载');
+      log('play auto submit result', JSON.stringify(r).slice(0, 160));
+      return waitShape();
+    }
+    if (isObj && data.type === 'gy') return sign(data.fileId, data.gcid);
+    const u = normalizeMagnet(isObj ? data.url : pid);
+    return u ? { parse: 0, playUrl: '', url: u } : waitShape();
+  }
+
+  const spider = {
+    meta: { key: 'magnet', name: 'Mag 磁力影视', type: 3 },
+    api: async function (fastify) {
+      fastify.post('/init', async function () { return {}; });
+      fastify.post('/home', handleHome);
+      fastify.post('/category', handleCategory);
+      fastify.post('/detail', handleDetail);
+      fastify.post('/play', handlePlay);
+      fastify.post('/search', handleSearch);
+    },
+  };
+
+  // 注册：重赋值 $Br，Promise resolve 后 push（$Br 是 async 函数，不能对 Promise 做 Array.isArray）
+  const origBr = $Br;
+  $Br = function () {
+    let r;
+    try { r = origBr.apply(null, arguments); } catch (e) { warn('register call fail', e && e.message); throw e; }
+    const add = function (list) {
+      try {
+        if (Array.isArray(list) && !list.some(function (s) { return s && s.meta && s.meta.key === 'magnet'; })) {
+          list.push(spider);
+          log('registered magnet into spider list, n=' + list.length);
+        }
+      } catch (e) { warn('register push fail', e && e.message); }
+      return list;
+    };
+    if (r && typeof r.then === 'function') return r.then(add);
+    return add(r);
+  };
+  // ---------- 观影提交对齐：只接管 create（提交）一个动作，其余透传其自身引擎 ----------
+  function gyMagnetName(u) {
+    const m = str(u || '').match(/[?&]dn=([^&]+)/);
+    if (m) { try { return clean(decodeURIComponent(m[1].replace(/\+/g, ' ')), 120); } catch (e) {} }
+    return '';
+  }
+  globalThis.__MAG_GY_ALIGN = function (their, server) {
+    if (!their || typeof their.resolveMagnet !== 'function') return their;
+    const aligned = {
+      normalizeMagnet: (...a) => their.normalizeMagnet(...a),
+      resolveMagnet: async (input, options) => {
+        if (options && options.create === true) {
+          let peek = null;
+          try { peek = await their.resolveMagnet(input, { create: false, pollAttempts: 0 }); } catch (e) { warn('align peek failed', e && e.message); }
+          if (peek && Array.isArray(peek.files) && peek.files.length) { log('align create: files already there, use theirs'); return peek; }
+          const url = normalizeMagnet(input);
+          // 其引擎报 file-missing（任务完成但文件已删，含播后回收）-> 强制二次提交再生
+          const gone = !!(peek && (peek.status === 'file-missing' || peek.status === 'completed'));
+          if (url) { const r = await gySubmitOnce(server, url, gyMagnetName(url) || '光鸭云下载', '观影', '/guanying/gyDirId', gone); log('align create -> shared submit (dir 观影' + (gone ? ', force: file gone' : '') + ')', JSON.stringify(r).slice(0, 140)); }
+          return { status: 'submitted', taskId: '', fileId: '', files: [], resubmits: 0 };
+        }
+        return their.resolveMagnet(input, options);
+      },
+      getPlayUrl: (...a) => their.getPlayUrl(...a),
+      markPlayed: (...a) => their.markPlayed(...a),
+      recycleFile: (...a) => their.recycleFile(...a),
+    };
+    log('guanying submit aligned to shared gySubmitOnce');
+    return aligned;
+  };
+
+  globalThis.__MAGYS_TEST = {
+    SEG, spider, parseXlsxBuffer, rowsFromSheet, parseSharedStrings, loadRows, b64e, b64d, normalizeMagnet, btih, nameYear,
+    setRows(rows) { state.testRows = rows; state.rows = rows; },
+    clearRows() { state.testRows = null; state.rows = null; },
+    setGyApi(fn) { state.gyApiImpl = fn || null; },
+    gy: { gyDirPage, gyDetail, gyLineFromFolder, gyStatusByLink, gySubmitOnce, gyTaskMap, gyDownloadUrl, gyEnsureDir, gyLogged },
+    align: (their, server) => globalThis.__MAG_GY_ALIGN(their, server),
+    handlers: { handleHome, handleCategory, handleDetail, handleSearch, handlePlay },
+    brList: async function (ctx) { const l = await $Br(ctx); return (l || []).map(function (s) { return s && s.meta ? s.meta.key : null; }); },
+  };
+  log('loaded', SEG);
+})();
+// ===== end magnet-film-v9 =====
+
+// ===== iso-passthrough-v6 (appended segment) =====
+// ISO 直通 + UC 对齐参照包 TS 模式（2026-12-10 Kimura 定版）。
+// 其余网盘：纯直通无开关（夸克免登泵 192×256KB + 三级判定 __isoProbe；移动 ISO 分支日志）。
+// UC：全部原样（裸链 + IsoPumpV2 96×64KB 包装加速），ISO 走参照包新版 wexIso 引擎转 TS——
+//   构建时已把包内旧 wexIso IIFE 整段替换为参照包新版（_WEX 调参 sock12/gate20/look5/work4、
+//   严格 UDF 兜底、stream.prepare+32MB 预取），导出面不变。
+// 门控：__isoPassOn 垫片——仅 UC 免登转换上下文（AsyncLocalStorage）内放行解析，
+//   其余线路 probeIso/m2tsOf/fixPlay 全部短路直通，与参照包开关开时行为一致。
+// UC 播放：TmnIsoTry 包装——UC 免登 ISO 直走 wexIso.m2tsOf + toProxy（.ts 原盘直出，带直链刷新回调），
+//   失败回退原 isoOpt 转换（V4 解析 + IsoPumpV2）。
+// 删除方法：整段删掉本段 + 还原构建补丁（build-iso-pass-v2..v5.mjs），行为回退 v74。
+try {
+  if (!globalThis.__ISO_PASS_V6) {
+    globalThis.__ISO_PASS_V6 = true;
+    try { globalThis.__isoAls = new (require('node:async_hooks').AsyncLocalStorage)(); } catch (e) { globalThis.__isoAls = null; }
+    globalThis.__isoPassOn = function () {
+      return !(globalThis.__isoAls && globalThis.__isoAls.getStore());
+    };
+    var _isoProbeCache = {};
+    globalThis.__isoProbe = async function (url, headers) {
+      try {
+        if (!url) return false;
+        if (_isoProbeCache[url] != null) return _isoProbeCache[url];
+        var http = require('node:http'), https = require('node:https');
+        var buf = await new Promise(function (resolve) {
+          try {
+            var m = /^(https?):\/\/([^/:]+)(?::(\d+))?(.*)$/i.exec(String(url));
+            if (!m) return resolve(null);
+            var mod = m[1].toLowerCase() === 'http' ? http : https;
+            var h = Object.assign({ 'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity' }, headers || {}, { Range: 'bytes=0-32775' });
+            var req = mod.request({ hostname: m[2], port: m[3] || (m[1].toLowerCase() === 'http' ? 80 : 443), path: m[4] || '/', method: 'GET', headers: h, timeout: 8000, rejectUnauthorized: false }, function (res) {
+              if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); return resolve(null); }
+              var chunks = [], got = 0;
+              res.on('data', function (c) { if (got < 32776) { chunks.push(c); got += c.length; } });
+              res.on('end', function () { resolve(Buffer.concat(chunks)); });
+              res.on('error', function () { resolve(null); });
+            });
+            req.on('timeout', function () { req.destroy(); resolve(null); });
+            req.on('error', function () { resolve(null); });
+            req.end();
+          } catch (e) { resolve(null); }
+        });
+        var r = false;
+        if (buf && buf.length > 32770) {
+          var sig = buf.slice(32768).toString('latin1');
+          var udf = sig.indexOf('BEA01') >= 0 || sig.indexOf('NSR02') >= 0 || sig.indexOf('NSR03') >= 0 || sig.indexOf('CD001') >= 0;
+          var head = buf.slice(0, 64);
+          var media = head.slice(4, 8).toString('latin1') === 'ftyp' || (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) || head.slice(0, 3).toString('latin1') === 'FLV';
+          r = !!(udf && !media);
+        }
+        _isoProbeCache[url] = r;
+        var keys = Object.keys(_isoProbeCache);
+        if (keys.length > 200) for (var i = 0; i < keys.length - 100; i++) delete _isoProbeCache[keys[i]];
+        console.log('[isoPass] 读头探测 ISO=' + r + ' u=' + String(url).slice(0, 90));
+        return r;
+      } catch (e) { return false; }
+    };
+    var _origTry = globalThis.TmnIsoTry;
+    if (typeof _origTry === 'function') {
+      globalThis.TmnIsoTry = async function (u, h, t) {
+        var flag = String((t && t.body && t.body.flag) || '');
+        if (/UC/i.test(flag) && flag.includes('免登') && globalThis.wexIso && globalThis.wexIso.m2tsOf) {
+          var run = async function () {
+            try {
+              var mf = await globalThis.wexIso.m2tsOf(u, h);
+              if (mf && mf.segs && mf.segs.length) {
+                var refresh = null;
+                try {
+                  var parts = String((t && t.body && t.body.id) || '').split('*');
+                  if (parts.length >= 4 && typeof ucGuestRefresh === 'function') {
+                    var _d = function (x) { try { return decodeURIComponent(x || ''); } catch (e) { return x || ''; } };
+                    var sid = parts[0], fid = parts[2], ft = _d(parts[3]);
+                    refresh = async function () {
+                      var nu = await ucGuestRefresh(sid, fid, ft);
+                      if (!nu) {
+                        try { if (typeof __ucStoken !== 'undefined') delete __ucStoken[sid]; } catch (_) {}
+                        nu = await ucGuestRefresh(sid, fid, ft);
+                      }
+                      if (!nu) throw new Error('uc guest refresh empty');
+                      return { url: nu, headers: (typeof ucGuestCleanHeaders === 'function' ? ucGuestCleanHeaders(nu) : {}) };
+                    };
+                  }
+                } catch (_) {}
+                var pu = await globalThis.wexIso.toProxy(u, h, t, mf.segs, mf.size || 0, refresh);
+                if (pu) {
+                  console.log('[isoPass] UC免登 ISO 转TS直出 ' + (mf.name || '') + ' segs=' + mf.segs.length);
+                  return { url: String(pu).replace(/\.m2ts$/i, '.ts') };
+                }
+                console.log('[isoPass] UC免登 ISO 挂流失败，回退原转换');
+              } else {
+                console.log('[isoPass] UC免登 ISO 解析失败，回退原转换');
+              }
+            } catch (e) {
+              console.log('[isoPass] UC免登 ISO 转TS异常，回退原转换：' + (e && e.message));
+            }
+            return _origTry(u, h, t);
+          };
+          if (globalThis.__isoAls) return globalThis.__isoAls.run(true, run);
+          return run();
+        }
+        return _origTry(u, h, t);
+      };
+    }
+    console.log('[isoPass] ISO 直通 + UC 对齐新版 wexIso 转 TS 已装载');
+  }
+} catch (e) { try { console.log('[isoPass] 装载失败', e && e.message); } catch (_) {} }
+// ===== end iso-passthrough-v6 =====
+
