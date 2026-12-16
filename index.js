@@ -45605,11 +45605,22 @@ globalThis.__DSXFIX_TEST = { SEG, api, setTransport: (fn) => { testTransport = f
     return { ok: true, mode: 'builtin', url: '/panel', note: 'clash_api 未监听，已回退内置面板' };
   }
   // ---------- 内置面板数据（经 clash_api） ----------
-  function clashRequest(path, opts) {
+  function clashRequest(path, opts, _depth) {
     opts = opts || {};
     return new Promise((resolve, reject) => {
       const body = opts.body ? JSON.stringify(opts.body) : null;
       const req = http.request({ host: '127.0.0.1', port: settings.clashPort, path, method: opts.method || 'GET', headers: body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}, timeout: opts.timeout || 8000 }, res => {
+        // singbox301-v219: 在线包 clash_api 对 /proxies 等返回 301 (本地包 200), 跟随重定向
+        if ([301,302,303,307,308].includes(res.statusCode) && res.headers.location && (_depth||0) < 5) {
+          let loc = res.headers.location;
+          try { const u = new URL(loc, 'http://127.0.0.1:' + settings.clashPort); loc = u.pathname + u.search; } catch (e) {}
+          log('[singbox301] clash_api', path, 'HTTP', res.statusCode, '->', loc);
+          res.resume();
+          const o2 = Object.assign({}, opts);
+          if ([301,302,303].includes(res.statusCode) && (opts.method||'GET') !== 'GET') { o2.method = 'GET'; delete o2.body; }
+          resolve(clashRequest(loc, o2, (_depth||0)+1));
+          return;
+        }
         const ch = [];
         res.on('data', c => { ch.push(c); if (opts.firstLine) { const t = Buffer.concat(ch).toString('utf8'); const i = t.indexOf('\n'); if (i >= 0) { req.destroy(); resolve({ status: res.statusCode, text: t.slice(0, i) }); } } });
         res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(ch).toString('utf8') }));
