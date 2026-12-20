@@ -59930,3 +59930,2164 @@ log('loaded', SEG);
 })();
 // ===== account-backup-reset-v257 end =====
 
+// ===== gdrile-v259 (appended segment, baseline v257) =====
+// Cd GDrile热播: Kimura 2026-12-20 定把 GDrile 网站写进猫源, 账号密码
+// 铅笔填 (照小影 xiaoying-v225 铅笔写法: wlt 后端 /gdrile-config +
+// cu 前端编辑器注入, 配置存 db /gdrile/config, token 缓存 /gdrile/auth)。
+// 数据走线上 https://pan.lubao88.dpdns.org/pan/api/* (域名根与 /pan
+// 映射实测一致), 暗号门控 cookie 按服务端算法 sha256('gdrile-gate:'+
+// 暗号) 自算带上, 接口无 cookie 实测 403, 海报直链无 cookie 实测 200。
+// 链接登录后才出: POST /pan/api/login 拿 Bearer token, 游客 links 401;
+// 没填账号/登录失败详情只给提示集, 不出假线路。详情网盘链接走包内
+// 中央网盘 dr/pr/fr (照 Cd 观影视界 gyweb-v226 写法), dr 空回退原始链。
+// 排序: 插最后一个 Cd 后 (site-order-v229 稳定排序保 Cd 组最后)。
+// 整段可删回滚 v257。日志 [gdrile259]。
+;(() => {
+  'use strict';
+  if (globalThis.__GDRILE_V259) return;
+  globalThis.__GDRILE_V259 = true;
+  const SEG = 'gdrile-v259';
+  const crypto = require('node:crypto');
+  function log(...a) { try { console.log('[gdrile259] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  function warn(...a) { try { console.warn('[gdrile259] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  const S = (v) => (v == null ? '' : String(v));
+  const BASE = 'https://pan.lubao88.dpdns.org';
+  const GATE = 'wucaishi';
+  const GATE_COOKIE = 'gdrile_gate=' + crypto.createHash('sha256').update('gdrile-gate:' + GATE).digest('hex');
+  const DB_CONFIG = '/gdrile/config';
+  const DB_AUTH = '/gdrile/auth';
+  const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+  const PAN_NAMES = { quark: '夸克', baidu: '百度', guangya: '光鸭', ali: '阿里', aliyun: '阿里', uc: 'UC', xunlei: '迅雷', tianyi: '天翼', '115': '115', '123': '123', pikpak: 'PikPak', mobile: '移动', lanzou: '蓝奏', magnet: '磁力' };
+  const TIP_ID = 'gdrile-login-tip';
+
+  const text = (s) => S(s).replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  const safe = (s) => text(s).replace(/\$/g, ' ').replace(/#/g, ' ').trim();
+  function coverUrl(c) {
+    c = S(c).trim();
+    if (!c) return '';
+    if (/^https?:\/\//i.test(c)) return c;
+    if (c.startsWith('//')) return 'https:' + c;
+    return BASE + (c.startsWith('/') ? c : '/' + c);
+  }
+  function item(it) {
+    if (!it || !it.id || !it.title) return null;
+    return {
+      vod_id: S(it.id), vod_name: text(it.title), vod_pic: coverUrl(it.cover),
+      vod_remarks: [it.sub, it.year, it.rate ? it.rate + '分' : ''].filter(Boolean).join(' '),
+      vod_year: S(it.year || ''),
+    };
+  }
+
+  // ---------- db / state (照 xiaoying-v225) ----------
+  let core = null;
+  function getCore(req) {
+    if (core) {
+      const srv0 = (req && req.server) || null;
+      const db0 = srv0 && srv0.db ? srv0.db : null;
+      if (db0 && !core.hasDb) { const keep = core; core = null; const fresh = getCore(req); fresh.config = keep.config; fresh.configAt = keep.configAt; fresh.auth = keep.auth; return fresh; }
+      return core;
+    }
+    const srv = (req && req.server) || null;
+    const db = srv && srv.db ? srv.db : null;
+    core = {
+      db: {
+        get: async (k, dflt) => { try { const v = db && db.getObjectDefault ? await db.getObjectDefault(k, dflt) : dflt; return v == null ? dflt : v; } catch (e) { return dflt; } },
+        set: async (k, v) => { try { if (db && db.push) return await db.push(k, v); if (db && db.setObject) return await db.setObject(k, v); if (db && db.set) return await db.set(k, v); } catch (e) { warn('db set fail', e && e.message); } },
+      },
+      config: null, configAt: 0, auth: null, loginPromise: null, hasDb: !!db,
+      base: BASE,
+    };
+    log('core built db=' + (db ? 'yes' : 'no'));
+    return core;
+  }
+  const sha256hex = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const maskAccount = (a) => { const s = S(a); return s.length > 4 ? s.slice(0, 2) + '***' + s.slice(-2) : '***'; };
+  async function loadConfig(c, force) {
+    if (!force && c.config && Date.now() - c.configAt < 30000) return c.config;
+    const cfg = (await c.db.get(DB_CONFIG, {})) || {};
+    const next = { account: S(cfg.account).trim(), password: S(cfg.password) };
+    if (!next.account && c.config && c.config.account) { c.configAt = Date.now(); return c.config; }
+    c.config = next;
+    c.configAt = Date.now();
+    return c.config;
+  }
+
+  async function api(c, path, opt) {
+    opt = opt || {};
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opt.timeout || 20000);
+    try {
+      const headers = { 'User-Agent': UA, Accept: 'application/json', Cookie: GATE_COOKIE, Referer: c.base + '/' };
+      if (opt.token) headers.Authorization = 'Bearer ' + opt.token;
+      let body;
+      if (opt.body != null) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opt.body); }
+      const res = await fetch(c.base + path, { method: opt.method || 'GET', headers, body, signal: ctrl.signal });
+      const txt = await res.text();
+      let j = {};
+      try { j = JSON.parse(txt); } catch (e) { j = { __raw: txt.slice(0, 200) }; }
+      return { status: res.status, json: j };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function ensureAuth(c, force) {
+    const cfg = await loadConfig(c, force);
+    if (!cfg.account || !cfg.password) return null;
+    const hash = sha256hex(cfg.account + '\n' + cfg.password);
+    if (!force && c.auth && c.auth.token && c.auth.hash === hash) return c.auth;
+    if (!force) {
+      const stored = (await c.db.get(DB_AUTH, {})) || {};
+      if (stored.token && stored.hash === hash) { c.auth = stored; return c.auth; }
+    }
+    if (c.loginPromise) return c.loginPromise;
+    c.loginPromise = (async () => {
+      log('login start account=' + maskAccount(cfg.account));
+      const r = await api(c, '/pan/api/login', { method: 'POST', body: { username: cfg.account, password: cfg.password } });
+      if (r.status !== 200 || !r.json.token) throw new Error(S(r.json.error || ('登录失败 HTTP ' + r.status)));
+      const auth = { token: r.json.token, hash, account: cfg.account, at: Date.now() };
+      c.auth = auth;
+      await c.db.set(DB_AUTH, auth);
+      log('login ok account=' + maskAccount(cfg.account));
+      return auth;
+    })();
+    try { return await c.loginPromise; } finally { c.loginPromise = null; }
+  }
+
+  // 登录后拿链接; 返回 {links, tip} tip 非空=没填/登录失败的提示文案
+  async function fetchLinks(c, id, title) {
+    const cfg = await loadConfig(c, false);
+    if (!cfg.account || !cfg.password) return { links: [], tip: '请先在铅笔里填写 GDrile 账号密码' };
+    let auth;
+    try { auth = await ensureAuth(c, false); } catch (e) { return { links: [], tip: 'GDrile 登录失败：' + (e && e.message) + '，请在铅笔里检查账号密码' }; }
+    if (!auth) return { links: [], tip: '请先在铅笔里填写 GDrile 账号密码' };
+    const q = '/pan/api/links?id=' + encodeURIComponent(id) + '&title=' + encodeURIComponent(title || '');
+    let r = await api(c, q, { token: auth.token });
+    if (r.status === 401) {
+      try { auth = await ensureAuth(c, true); } catch (e) { return { links: [], tip: 'GDrile 登录失败：' + (e && e.message) + '，请在铅笔里检查账号密码' }; }
+      r = await api(c, q, { token: auth.token });
+    }
+    if (r.status !== 200) return { links: [], tip: 'GDrile 链接获取失败 HTTP ' + r.status };
+    const links = (Array.isArray(r.json.links) ? r.json.links : []).filter((l) => l && l.url);
+    log('links id=' + id, 'n=' + links.length);
+    return { links, tip: '' };
+  }
+
+  function linkUrl(l) {
+    let u = S(l.url).trim();
+    const pw = S(l.password).trim();
+    if (pw && !/[?&]pwd=/.test(u) && /^https?:\/\//i.test(u)) u += (u.includes('?') ? '&' : '?') + 'pwd=' + encodeURIComponent(pw);
+    return u;
+  }
+
+  const handlers = {
+    home: async (req) => {
+      const c = getCore(req);
+      const meta = await api(c, '/pan/api/meta');
+      const cats = (meta.json && Array.isArray(meta.json.cats)) ? meta.json.cats : [];
+      const classes = [{ type_id: '全部', type_name: '全部' }].concat(cats.map((x) => ({ type_id: x.name, type_name: x.name })));
+      const filters = {};
+      for (const x of cats) {
+        const subs = (x.subs || []).filter(Boolean);
+        if (subs.length) filters[x.name] = [{ key: 'sub', name: '分类', init: '', value: [{ n: '全部', v: '' }].concat(subs.map((s) => ({ n: s, v: s }))) }];
+      }
+      const home = await api(c, '/pan/api/home');
+      const list = [];
+      for (const cat of ((home.json && home.json.categories) || [])) {
+        for (const it of (cat.items || [])) { const v = item(it); if (v) list.push(v); }
+        if (list.length >= 60) break;
+      }
+      log('home classes=' + classes.length, 'list=' + list.length);
+      return { class: classes, filters, list: list.slice(0, 60) };
+    },
+    category: async (req) => {
+      const c = getCore(req);
+      const body = (req && req.body) || {};
+      const name = S(body.id || body.tid || '全部') || '全部';
+      const page = Math.max(1, parseInt(body.page, 10) || 1);
+      let ext = body.filters != null ? body.filters : (body.extend != null ? body.extend : (body.ext != null ? body.ext : {}));
+      if (typeof ext === 'string') { try { ext = JSON.parse(ext); } catch (e) { ext = {}; } }
+      const sub = S((ext && ext.sub) || '').trim();
+      const r = await api(c, '/pan/api/category?name=' + encodeURIComponent(name) + '&sub=' + encodeURIComponent(sub) + '&page=' + page);
+      const j = r.json || {};
+      const list = (j.items || []).map(item).filter(Boolean);
+      log('category name=' + name, 'sub=' + (sub || '-'), 'page=' + page, 'list=' + list.length, 'total=' + (j.total || 0));
+      return { page, pagecount: Math.max(1, parseInt(j.pages, 10) || 1), limit: parseInt(j.size, 10) || 60, total: parseInt(j.total, 10) || 0, list };
+    },
+    detail: async (req) => {
+      const c = getCore(req);
+      const ids = Array.isArray(req.body && req.body.id) ? req.body.id : [req.body && req.body.id];
+      const list = [];
+      for (const id0 of ids) {
+        const id = S(id0).trim();
+        if (!id) continue;
+        try {
+          const r = await api(c, '/pan/api/detail?id=' + encodeURIComponent(id));
+          const s = (r.json && r.json.subject) || {};
+          const title = text(s.title) || id;
+          const vod = {
+            vod_id: id, vod_name: title, vod_pic: coverUrl(s.cover),
+            type_name: text([s.cat, s.sub].filter(Boolean).join(' ')),
+            vod_year: S(s.release_year || ''), vod_area: text(s.region || ''),
+            vod_remarks: [s.sub, s.rate ? s.rate + '分' : ''].filter(Boolean).join(' '),
+            vod_actor: (s.actors || []).join(' '), vod_director: (s.directors || []).join(' '),
+            vod_content: text(s.intro || ''), vod_play_from: '', vod_play_url: '',
+          };
+          const { links, tip } = await fetchLinks(c, id, title);
+          if (tip) {
+            vod.vod_play_from = '提示';
+            vod.vod_play_url = safe(tip) + '$' + TIP_ID;
+            vod.vod_remarks = (vod.vod_remarks ? vod.vod_remarks + ' ' : '') + tip;
+          } else if (links.length) {
+            let pan = null;
+            try { pan = await dr(links.map(linkUrl), req); } catch (e) { warn('dr fail', e && e.message); }
+            if (pan && pan.froms && pan.urls) {
+              vod.vod_play_from = pan.froms; vod.vod_play_url = pan.urls;
+              if (Array.isArray(pan.links) && pan.links.length) vod.vod_links = pan.links;
+            } else {
+              const groups = new Map();
+              for (const l of links) {
+                const flag = PAN_NAMES[S(l.pan).toLowerCase()] || safe(l.pan) || '网盘';
+                if (!groups.has(flag)) groups.set(flag, []);
+                groups.get(flag).push(safe(l.name) || flag);
+                groups.get(flag).push(linkUrl(l));
+              }
+              const froms = [], urls = [];
+              for (const [flag, arr] of groups) {
+                const eps = [];
+                for (let i = 0; i < arr.length; i += 2) eps.push(arr[i] + '$' + arr[i + 1]);
+                froms.push(flag); urls.push(eps.join('#'));
+              }
+              vod.vod_play_from = froms.join('$$$');
+              vod.vod_play_url = urls.join('$$$');
+              vod.vod_links = links.map((l) => ({ name: safe(l.name) || (PAN_NAMES[S(l.pan).toLowerCase()] || '网盘'), url: linkUrl(l) }));
+              warn('dr empty, raw links', id, links.length);
+            }
+          } else {
+            vod.vod_play_from = '提示';
+            vod.vod_play_url = '暂无网盘链接$' + TIP_ID;
+          }
+          log('detail id=' + id, title, 'links=' + links.length, 'from=' + vod.vod_play_from);
+          list.push(vod);
+        } catch (e) {
+          warn('detail fail', id, e && e.message);
+          list.push({ vod_id: id, vod_name: '获取失败', vod_remarks: S(e && e.message), vod_play_from: '提示', vod_play_url: '获取失败$' + TIP_ID });
+        }
+      }
+      return { list };
+    },
+    search: async (req) => {
+      const c = getCore(req);
+      const wd = S(req.body && req.body.wd).trim();
+      const page = Math.max(1, parseInt(req.body && req.body.page, 10) || 1);
+      if (!wd) return { page, pagecount: page, limit: 0, total: 0, list: [] };
+      const r = await api(c, '/pan/api/search?q=' + encodeURIComponent(wd));
+      const list = (((r.json && r.json.items) || []).map(item).filter(Boolean));
+      log('search', wd, 'list=' + list.length);
+      return { page: 1, pagecount: 1, limit: list.length || 20, total: list.length, list };
+    },
+    play: async (req) => {
+      const body = (req && req.body) || {};
+      if (S(body.id) === TIP_ID) return { parse: 0, playUrl: '', url: '', msg: '请先在铅笔里填写 GDrile 账号密码，登录后才能看网盘链接' };
+      return pr(req);
+    },
+  };
+
+  const spider = {
+    meta: { key: 'gdrile', name: 'Cd GDrile热播', type: 3 },
+    api: async function (fastify) {
+      fastify.post('/init', async function () { return {}; });
+      fastify.post('/home', handlers.home);
+      fastify.post('/homeVod', handlers.home);
+      fastify.post('/category', handlers.category);
+      fastify.post('/detail', handlers.detail);
+      fastify.post('/search', handlers.search);
+      fastify.post('/play', handlers.play);
+      fastify.get('/proxy/:site/:what/:flag/:shareId/:fileId/:end', fr);
+    },
+  };
+  const origBr = $Br;
+  $Br = function () {
+    let r;
+    try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+    const add = function (list) {
+      try {
+        if (Array.isArray(list) && !list.some((s) => s && s.meta && s.meta.key === 'gdrile')) {
+          let at = list.length;
+          for (let i = list.length - 1; i >= 0; i--) {
+            const n = (list[i] && list[i].meta && list[i].meta.name) || '';
+            if (/^Cd(\s|$)/.test(n)) { at = i + 1; break; }
+          }
+          list.splice(at, 0, spider);
+          log('registered gdrile at=' + at, 'n=' + list.length);
+        }
+      } catch (e) { warn('register push fail', e && e.message); }
+      return list;
+    };
+    if (r && typeof r.then === 'function') return r.then(add);
+    return add(r);
+  };
+
+  // ---------- pencil backend (wlt, same method as xiaoying) ----------
+  try {
+    if (typeof wlt === 'function') {
+      const _wlt = wlt;
+      wlt = async function (t) {
+        await _wlt(t);
+        t.get('/gdrile-config', async function (e, r) {
+          const c = getCore({ server: e.server });
+          const cfg = await loadConfig(c, true);
+          let loggedIn = false;
+          try { const a = cfg.account ? await ensureAuth(c, false) : null; loggedIn = !!(a && a.token); } catch (err) { warn('pencil auth check fail', err && err.message); }
+          r.send({ code: 0, data: { account: cfg.account, hasPassword: !!cfg.password, loggedIn } });
+        });
+        t.put('/gdrile-config', async function (e, r) {
+          const c = getCore({ server: e.server });
+          const body = e.body || {};
+          const account = S(body.account).trim();
+          const password = S(body.password);
+          const old = await loadConfig(c, true);
+          let next;
+          if (!account) {
+            next = { account: '', password: '' };
+            await c.db.set(DB_AUTH, {}); c.auth = null;
+            log('pencil config cleared');
+          } else if (!password && old.account === account && old.password) {
+            next = { account, password: old.password };
+            log('pencil config saved account=' + maskAccount(account));
+          } else if (!password) {
+            r.send({ code: -1, message: '请填写密码' }); return;
+          } else {
+            next = { account, password };
+            log('pencil config saved account=' + maskAccount(account));
+          }
+          await c.db.set(DB_CONFIG, next);
+          c.config = next; c.configAt = Date.now();
+          if (next.account && sha256hex(next.account + '\n' + next.password) !== sha256hex(old.account + '\n' + old.password)) {
+            await c.db.set(DB_AUTH, {}); c.auth = null;
+          }
+          r.send({ code: 0, data: { account: next.account, hasPassword: !!next.password } });
+          if (next.account) ensureAuth(c, true).catch((err) => warn('pencil login fail', err && err.message));
+        });
+        log('backend routes mounted on wlt');
+      };
+    } else warn('wlt not found, pencil backend not mounted');
+  } catch (e) { warn('mount backend fail', e && e.message); }
+
+  // ---------- pencil frontend (cu injection, same method as xiaoying) ----------
+  try {
+    let wb = globalThis.websiteBundle;
+    if (typeof wb === 'string' && wb.indexOf('DshGdrileEditor') < 0) {
+      const editorComp = [
+        "function DshGdrileEditor({visible,onCancel,onSave,onDelete,siteKey,siteName}){",
+        "const React=n.default,h=React.createElement;const [form]=s.Form.useForm();const [busy,setBusy]=n.useState(false);const [info,setInfo]=n.useState(null);",
+        "async function load(){setBusy(true);try{const cfg=await P.get('/guangyapan/gdrile-config');setInfo(cfg);form.setFieldsValue({name:siteName||'Cd GDrile热播',account:cfg.account||'',password:''})}catch(e){s.message.error('读取配置失败：'+(e.message||''))}finally{setBusy(false)}}",
+        "n.useEffect(()=>{if(visible)load()},[visible,siteKey]);",
+        "async function save(values){setBusy(true);try{await P.put('/guangyapan/gdrile-config',{account:String(values.account||'').trim(),password:String(values.password||'')});s.message.success('已保存');onSave(values.name,{reload:true});onCancel()}catch(e){s.message.error(e.message||'保存失败')}finally{setBusy(false)}}",
+        "const statusText=!info||!info.account?'未填写 GDrile 账号：网盘链接登录后才能看':info.loggedIn?'已登录 GDrile':'已填写账号，打开站源时自动登录';",
+        "return h(s.Modal,{title:'编辑 '+(siteName||'Cd GDrile热播'),open:visible,onCancel,footer:null,width:'90%',destroyOnClose:true,className:'ios-modal domain-edit-modal'},",
+        "h(s.Spin,{spinning:busy},h(s.Form,{form,layout:'vertical',onFinish:save},",
+        "h(s.Form.Item,{label:'站源名称',name:'name',rules:[{required:true}]},h(s.Input)),",
+        "h(s.Form.Item,{label:'GDrile 账号',name:'account'},h(s.Input,{placeholder:'网站用户名',autoComplete:'off'})),",
+        "h(s.Form.Item,{label:'密码',name:'password'},h(s.Input.Password,{placeholder:info&&info.hasPassword?'已保存，留空不改':'请输入密码',autoComplete:'new-password'})),",
+        "h('div',{style:{marginBottom:12}},statusText+'。Cd GDrile热播为 GDrile 网站站源，分类/海报/简介免登录，网盘链接登录后按盘出线路；清空账号保存即退出登录。'),",
+        "h('div',{style:{display:'flex',gap:12,marginTop:20}},h(s.Button,{type:'primary',htmlType:'submit',loading:busy},'保存'),h(s.Button,{onClick:onCancel},'取消')))));",
+        "}",
+      ].join('\n');
+      const cuRe = /function cu\(props\)\{return [^}]*DshLegacySiteEditor,props\)\}/g;
+      const matches = wb.match(cuRe) || [];
+      if (matches.length === 1) {
+        const anchor = matches[0];
+        const replacement = editorComp + '\n' + anchor.replace(
+          ':n.default.createElement(DshLegacySiteEditor,props)}',
+          ":props.siteKey==='nodejs_gdrile'?n.default.createElement(DshGdrileEditor,props):n.default.createElement(DshLegacySiteEditor,props)}"
+        );
+        if (replacement !== editorComp + '\n' + anchor) {
+          wb = wb.replace(anchor, replacement);
+          new Function(wb.replace(/require\(/g, 'void('));
+          globalThis.websiteBundle = wb;
+          log('website patch applied: gdrile pencil editor');
+        } else warn('website cu anchor shape unexpected, pencil patch skipped');
+      } else warn('website cu anchor count=' + matches.length + ', pencil patch skipped');
+    }
+  } catch (e) { warn('website patch fail', e && e.message); }
+
+  globalThis.__GDRILE259_TEST = {
+    SEG, spider, handlers, getCore, ensureAuth, fetchLinks,
+    setBase: function (req, base) { const c = getCore(req); c.base = base; c.auth = null; },
+    setConfig: async function (req, account, password) {
+      const c = getCore(req);
+      await c.db.set(DB_CONFIG, { account, password });
+      c.config = { account, password }; c.configAt = Date.now(); c.auth = null;
+      await c.db.set(DB_AUTH, {});
+    },
+  };
+  log('loaded', SEG);
+})();
+// ===== end gdrile-v259 =====
+
+// ===== wucaishi-v261 (appended segment, baseline v259; v260 + 海报角标去站名 + 详情只出五行线) =====
+// Cd 五彩石影视: 22 站聚合 (玩偶/木偶/多多/欧歌/二小/虎斑/快映/花卷/
+// 卡卡/即刻/指南/双星/爱盼/觅盘/趣盘/盘搜/盘搜2/盘搜3/大盘搜/皮搜/
+// 小云搜/花园, 照参考 py 4K___0_prus.py 的 SITES/适配器/FILTERS 重写
+// 为本包 JS spider: meta.type 3 + 六路由, 插 Cd GDrile热播 后)。
+// 分类: 热播/电影/剧集/综艺/动漫/纪录片/短剧 聚合各站同类 (去重混排),
+// 筛选行 = 站点胶囊(22站) + 类型/地区/年份/排序 (maccms 系生效);
+// 搜索一次搜全部 22 站, 海报角标不带站名 (v261, 只留集数/画质)。详情 = 本条盘链 + 同名聚合补链,
+// 五免登线 (UC青木/夸克赤火/小飞机黄土/蓝奏白金/移动云盘黑水) 全走
+// VIP 服务端 /api/vip/pan-list + /api/vip/pan-url (带 v252 同步的账号
+// token), 包内无免登取链代码、无本地回退; 未登录/非VIP 详情线路照常
+// 显示 (占位集), 点播 toast 引导开通。其它盘 (迅雷/百度/磁力/光鸭/阿里/115/天翼/123等全部不出线, v261; 原
+// 其它盘全部不出线, 只出五行免登线 (v261), 五盘链不喂 dr 防
+// 借道本地免登。影探4K 不带 (已有 Da 混世4K)。青木/赤火直链走 v247
+// 本地多连接泵, 泵失败回退直链。整段可删回滚 v259。日志 [wucaishi261]。
+;(() => {
+'use strict';
+if (globalThis.__WUCAISHI_V261) return;
+globalThis.__WUCAISHI_V261 = true;
+const SEG = 'wucaishi-v261';
+function log(...a) { try { console.log('[wucaishi261] ' + new Date().toISOString(),...a);} catch (e) {}}
+function warn(...a) { try { console.warn('[wucaishi261] ' + new Date().toISOString(),...a);} catch (e) {}}
+const S = (v) => (v == null? '': String(v));
+const UA = 'Mozilla/5.0 (Linux; Android 11; M2007J3SC Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/77.0.3865.120 Mobile Safari/537.36';
+const API = 'https://account.lubao88.dpdns.org';
+const VIP_MSG = 'Cd 五彩石影视免登线为 VIP 功能，请在云备份页开通 VIP（5 元永久）后使用';
+const TIP_ID = 'wucaishi-tip';
+
+// ---------- 站点表 (照 py SITES, 镜像顺序不变) ----------
+const SITE_DEFS = [
+['玩偶', 'wogg', ['https://www.wogg.net', 'https://wogg.xxooo.cf', 'https://woggpan.xxooo.cf']],
+['木偶', 'webshare', ['https://123.666291.xyz', 'https://666.666291.xyz', 'https://www.muou.site', 'https://www.muou.asia']],
+['多多', 'webshare', ['https://tv.yydsys.top', 'https://tv.yydsys.cc', 'https://tv.214521.xyz']],
+['欧歌', 'webshare', ['https://woog.nxog.eu.org', 'https://woog.nxog.fun', 'https://woog.430520.xyz']],
+['二小', 'webshare', ['https://www.2xiaopan.top', 'https://2xiaopan.top', 'https://www.erxiaozhan.top', 'https://www.2xiaozhan.top', 'https://wexwp.cc']],
+['虎斑', 'webshare', ['http://38.76.197.172:16969']],
+['快映', 'webshare', ['http://38.76.197.172:12521']],
+['花卷', 'webshare', ['https://www.hjzhencai.top']],
+['卡卡', 'kkpan', ['https://www.kkpans.com']],
+['即刻', 'jike', ['https://api.uuuka.com']],
+['指南', 'zhinan', ['https://4kxc.com']],
+['双星', 'shuangxing', ['https://1.star2.cn']],
+['爱盼', 'aipan', ['https://www.aipan.me']],
+['觅盘', 'mipan', ['https://www.mipan.so']],
+['趣盘', 'qupan', ['https://b.funletu.com']],
+['盘搜', 'pansou', ['https://pansou.noisework.cn']],
+['盘搜2', 'pansou', ['https://so.252035.xyz']],
+['盘搜3', 'pansou', ['https://pan.ailinux.de']],
+['大盘搜', 'dapanso', ['https://dapanso.com']],
+['皮搜', 'psou', ['https://psou.cc']],
+['小云搜', 'yunso', ['https://www.yunso.net']],
+['花园', 'gardenmix', ['https://api.animes.garden']],
+];
+const SITES = SITE_DEFS.map(([id, type, urls]) => ({
+id, type, urls, url: urls[0], deadUntil: 0, typemap: undefined, token: '',
+dmhyUrls: id === '花园'? ['https://dmhy.fanacg.com', 'https://share.dmhy.org']: null,
+dmhyUrl: id === '花园'? 'https://dmhy.fanacg.com': '',
+}));
+const SITE_BY_ID = {};
+for (const s of SITES) SITE_BY_ID[s.id] = s;
+for (const s of SITES) {
+if (s.id === '多多') s.typemap = { '1': '1', '2': '2', '3': '3', '4': '4', '5': '20', '26': '5' };
+if (s.id === '欧歌') s.typemap = { '1': '1', '2': '2', '3': '4', '4': '3', '26': '5' };
+}
+const SEARCH_ONLY = new Set(['觅盘', '趣盘', '盘搜', '盘搜2', '盘搜3', '大盘搜', '皮搜', '小云搜']);
+
+const CLASSES = [
+{ type_id: '热播', type_name: '热播'}, { type_id: '电影', type_name: '电影'},
+{ type_id: '剧集', type_name: '剧集'}, { type_id: '综艺', type_name: '综艺'},
+{ type_id: '动漫', type_name: '动漫'}, { type_id: '纪录片', type_name: '纪录片'},
+{ type_id: '短剧', type_name: '短剧'},
+];
+const STD_CAT = { '电影': '1', '剧集': '2', '综艺': '3', '动漫': '4', '纪录片': '5', '短剧': '26'};
+const CAT_ALIASES = { '1': ['电影', '影片'], '2': ['剧集', '电视剧', '连续剧'], '3': ['综艺', '娱乐'], '4': ['动漫', '动画', '卡通'], '5': ['纪录片', '纪录'], '26': ['短剧', '微短剧']};
+// 筛选行照 py FILTERS_WEBSHARE/WOGG 合并精简
+const FILTER_CLASS = ['全部', '动作', '喜剧', '爱情', '科幻', '恐怖', '剧情', '战争', '警匪', '犯罪', '动画', '奇幻', '武侠', '冒险', '灾难', '悬疑', '惊悚', '古装', '历史', '传记', '家庭', '音乐', '歌舞', '运动', '励志', 'Netflix'];
+const FILTER_AREA = ['全部', '大陆', '香港', '台湾', '美国', '韩国', '日本', '英国', '泰国', '法国', '印度', '西班牙', '俄罗斯', '加拿大', '澳大利亚', '意大利', '德国', '其他'];
+function filterRows() {
+const years = [{ n: '全部', v: ''}];
+for (let y = 2026; y >= 2000; y--) years.push({ n: String(y), v: String(y)});
+return [
+{ key: 'site', name: '站点', init: '', value: [{ n: '全部站', v: ''}].concat(SITES.map((s) => ({ n: s.id, v: s.id})))},
+{ key: 'class', name: '类型', init: '', value: FILTER_CLASS.map((n) => ({ n, v: n === '全部'? '': n}))},
+{ key: 'area', name: '地区', init: '', value: FILTER_AREA.map((n) => ({ n, v: n === '全部'? '': n}))},
+{ key: 'year', name: '年份', init: '', value: years},
+{ key: 'by', name: '排序', init: '', value: [{ n: '默认', v: ''}, { n: '最新', v: 'time'}, { n: '最热', v: 'hits'}, { n: '高分好评', v: 'score'}]},
+];
+}
+
+// ---------- 盘链识别 ----------
+// 五免登: kind -> 五行线名 (不加集数/盘后缀)
+const FIVE = [
+{ kind: 'uc', line: '青木', re: /https?:\/\/drive\.uc\.cn\/s\/[0-9a-zA-Z]+(?:\?pwd=\w+)?/g},
+{ kind: 'quark', line: '赤火', re: /https?:\/\/pan\.quark\.cn\/s\/[0-9a-zA-Z]+(?:\?pwd=\w+)?/g},
+{ kind: 'feijipan', line: '黄土', re: /https?:\/\/share\.feijipan\.com\/s\/[A-Za-z0-9]+(?:\?pwd=\w+)?/g},
+{ kind: 'lanzou', line: '白金', re: /https?:\/\/[a-z0-9.\-]*lanzou[a-z]*\.(?:com|net|org|cn)\/[^\s"'<>]+/g},
+{ kind: 'yidong', line: '黑水', re: /https?:\/\/yun\.139\.com\/shareweb\/#?\/?w?\/i\/[A-Za-z0-9]+/g},
+];
+const FIVE_BY_KIND = {};
+for (const f of FIVE) FIVE_BY_KIND[f.kind] = f;
+// 其它盘: v261 只出五行免登线, 其它盘 (迅雷/百度/磁力/光鸭/阿里/115/天翼/123等) 全部不出线
+const OTHER_PANS = [];
+const CN_NUM = ['', '', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+const lineName = (base, i) => base + (i === 0? '': (CN_NUM[i + 1] || String(i + 1)));
+
+function extractPans(text) {
+const five = {}, other = {};
+const t = S(text).replace(/\\\//g, '/');
+for (const f of FIVE) {
+const seen = new Set();
+for (const m of t.matchAll(f.re)) {
+const u = m[0].replace(/["'.,;)]+$/, '');
+if (!seen.has(u)) { seen.add(u); (five[f.kind] = five[f.kind] || []).push(u);}
+}
+}
+for (const [name, rx] of OTHER_PANS) {
+const seen = new Set();
+for (const m of t.matchAll(rx)) {
+const u = m[0].replace(/["'.,;)]+$/, '');
+if (!seen.has(u)) { seen.add(u); (other[name] = other[name] || []).push(u);}
+}
+}
+return { five, other};
+}
+function panKindOf(url) {
+for (const f of FIVE) { f.re.lastIndex = 0; if (f.re.test(S(url))) return f.kind;}
+return '';
+}
+function passcodeOf(url) {
+const m = /[?&](?:pwd|password)=([A-Za-z0-9]+)/.exec(S(url));
+return m? m[1]: '';
+}
+
+// ---------- 文本工具 ----------
+const decodeEnt = (s) => S(s)
+.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+.replace(/&#(\d+);/g, (m, n) => { try { return String.fromCharCode(Number(n));} catch (e) { return m;}});
+const stripTags = (s) => decodeEnt(S(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+const safe = (s) => stripTags(s).replace(/\$/g, ' ').replace(/#/g, ' ').trim();
+function absUrl(base, href) {
+href = decodeEnt(S(href).trim());
+if (!href) return '';
+if (href.startsWith('//')) return 'https:' + href;
+if (/^https?:\/\//i.test(href)) return href;
+if (href.startsWith('/')) { try { return new URL(base).origin + href;} catch (e) { return base + href;}}
+return base.replace(/\/$/, '') + '/' + href;
+}
+const b64e = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64url');
+const b64d = (s) => { try { return JSON.parse(Buffer.from(S(s), 'base64url').toString('utf8'));} catch (e) { return null;}};
+const vodIdOf = (site, rid, title, pic) => 'wucaishi:' + b64e({ s: site, r: rid, t: title || '', p: pic || ''});
+const normTitle = (s) => S(s).replace(/[\s\-_·:：,，.。!！?？'"“”‘’()（）\[\]《》<>|｜/\\]+/g, '').toLowerCase();
+function nameLike(a, b) {
+const x = normTitle(S(a).replace(/[\[(（]/g, ''));
+const y = normTitle(S(b).replace(/[\[(（]/g, ''));
+if (!x ||!y) return false;
+if (x.includes(y) || y.includes(x)) return true;
+// 最长公共子串占比 (照 py _name_like 的 difflib 思路简化)
+let best = 0;
+for (let i = 0; i < x.length; i++) for (let j = 0; j < y.length; j++) {
+let k = 0; while (x[i + k] && x[i + k] === y[j + k]) k++;
+if (k > best) best = k;
+}
+return best >= Math.min(x.length, y.length) * 0.7 && best >= 2;
+}
+
+// ---------- HTTP (镜像轮换 + 熔断, 照 py _ensure_url/_mark_dead) ----------
+async function httpFetch(url, opt) {
+opt = opt || {};
+const ctl = new AbortController();
+const timer = setTimeout(() => ctl.abort(), opt.timeout || 10000);
+try {
+const res = await fetch(url, {
+method: opt.method || 'GET',
+headers: Object.assign({ 'User-Agent': UA, Accept: '*/*'}, opt.headers || {}),
+body: opt.body, signal: ctl.signal, redirect: 'follow',
+});
+const text = await res.text();
+return { status: res.status, text, url: res.url || url};
+} finally { clearTimeout(timer);}
+}
+// 站内请求: path 以 / 开头拼镜像; 全镜像失败熔断 5 分钟
+async function siteFetch(site, path, opt) {
+opt = opt || {};
+if (Date.now() < site.deadUntil &&!opt.force) throw new Error(site.id + ' 熔断中');
+const order = [site.url].concat(site.urls.filter((u) => u !== site.url)).slice(0, opt.maxMirrors || 2);
+let lastErr = null, lastRes = null;
+for (const base of order) {
+try {
+const r = await httpFetch(base + path, opt);
+if (r.status >= 500 && base !== order[order.length - 1]) { lastRes = r; continue; }
+site.url = base;
+return r;
+} catch (e) { lastErr = e; }
+}
+if (lastRes) return lastRes;
+if (opt.markDead !== false) site.deadUntil = Date.now() + 60000;
+warn('site dead', site.id, lastErr && lastErr.message);
+throw lastErr || new Error(site.id + ' 请求失败');
+}
+// 绝对 URL 请求 (详情页), 失败换同站镜像域名重试
+async function absFetch(site, url, opt) {
+try { return await httpFetch(url, opt);} catch (e) {
+if (site && site.urls.length > 1) {
+for (const base of site.urls) {
+try {
+const u = new URL(url); const b = new URL(base);
+if (u.origin === b.origin) continue;
+const r = await httpFetch(b.origin + u.pathname + u.search, opt);
+site.url = base;
+return r;
+} catch (e2) {}
+}
+}
+throw e;
+}
+}
+async function siteJson(site, path, opt) {
+const r = await siteFetch(site, path, opt);
+try { return JSON.parse(r.text);} catch (e) { throw new Error(site.id + ' 非 JSON HTTP ' + r.status);}
+}
+// 并行带总时限+并发上限: 返回与 items 同序的结果数组, 超时未回为 null
+function parallel(items, fn, timeoutMs, conc) {
+conc = conc || 8;
+return new Promise((resolve) => {
+const out = new Array(items.length).fill(null);
+let idx = 0, running = 0, done = false, finished = 0;
+if (!items.length) return resolve(out);
+const finish = () => { if (!done) { done = true; resolve(out); } };
+const timer = setTimeout(finish, timeoutMs);
+const launch = () => {
+while (!done && running < conc && idx < items.length) {
+const i = idx++;
+running++;
+Promise.resolve().then(() => fn(items[i])).then((r) => { out[i] = r; }).catch(() => {})
+.finally(() => {
+running--; finished++;
+if (finished === items.length) { clearTimeout(timer); finish(); }
+else launch();
+});
+}
+};
+launch();
+});
+}
+// ---------- maccms (webshare/wogg) ----------
+async function typeMap(site) {
+if (site.typemap!== undefined) return site.typemap;
+let tmap = null;
+try {
+const pairs = [];
+for (const path of ['/', '/index.php/vod/show/id/1.html']) {
+try {
+const r = await siteFetch(site, path, { timeout: 6000, maxMirrors: 1, markDead: false });
+for (const m of r.text.matchAll(/<a[^>]*href="([^"]*\/vod\/(?:type|show)\/id\/(\d+)[^"]*)"([^>]*)>([\s\S]{0,120}?)<\/a>/g)) {
+const titleM = /title="([^"]*)"/.exec(m[3] || '');
+const name = stripTags(m[4]) || stripTags(titleM? titleM[1]: '');
+if (name) pairs.push([m[2], name]);
+}
+if (pairs.length) break;
+} catch (e) {}
+}
+const clean = [], seen = new Set();
+for (const [rid, name] of pairs) {
+const n = name.replace(/片库$/, '').trim();
+if (!n || /^(更多|全部|查看|首页)/.test(n) || seen.has(rid + n)) continue;
+seen.add(rid + n); clean.push([rid, n]);
+}
+if (clean.length) {
+tmap = {};
+for (const std of Object.keys(CAT_ALIASES)) {
+for (const [rid, name] of clean) {
+if (CAT_ALIASES[std].some((a) => name.includes(a))) { tmap[std] = rid; break;}
+}
+}
+if (!Object.keys(tmap).length) {
+const ids = new Set(clean.map((c) => c[0]));
+if (['1', '2', '3', '4'].every((i) => ids.has(i))) tmap = { '1': '1', '2': '2', '3': '3', '4': '4'};
+else tmap = null;
+}
+}
+} catch (e) { tmap = null;}
+site.typemap = tmap; site.typemapAt = Date.now();
+log('typemap', site.id, tmap? JSON.stringify(tmap): 'probe-fail');
+return tmap;
+}
+const WOGG_FALLBACK = { '1': '1', '2': '2', '3': '4', '4': '3', '26': '6'};
+async function resolveCat(site, stdId, probe) {
+const tmap = probe === false && site.typemap === undefined ? null : await typeMap(site);
+if (tmap === null) return site.type === 'wogg'? (WOGG_FALLBACK[stdId] || null): String(stdId);
+return tmap[stdId] || null;
+}
+function maccmsUrl(site, catId, pg, ext, indexPhp) {
+ext = ext || {};
+const cls = encodeURIComponent(ext.class || ''), area = encodeURIComponent(ext.area || '');
+const year = ext.year || '', by = ext.by || '';
+if (site.type === 'wogg') {
+const pre = indexPhp? '/index.php': '';
+return pre + '/vodshow/' + catId + '-' + area + '-' + by + '-' + cls + '-----' + pg + '---' + year + '.html';
+}
+if (cls || area || year || by) {
+let u = '/index.php/vod/show';
+if (area) u += '/area/' + area;
+if (by) u += '/by/' + by;
+if (cls) u += '/class/' + cls;
+u += '/id/' + catId + '/page/' + pg;
+if (year) u += '/year/' + year;
+return u + '.html';
+}
+return '/index.php/vod/show/id/' + catId + '/page/' + pg + '.html';
+}
+function parseMaccmsList(site, html) {
+const vods = [], seen = new Set();
+// 按卡片块切分 (module-item / module-search-item / module-card-item)
+const chunks = S(html).split(/(?=class="module-(?:search-|card-)?item["])/);
+for (const chunk of chunks) {
+const dm = /href="([^"]*\/vod\/detail\/id\/\d+[^"]*)"/.exec(chunk)
+|| /href="([^"]*\/detail\/[^"]*\.html)"/.exec(chunk);
+if (!dm) continue;
+const detailUrl = absUrl(site.url, dm[1]);
+if (seen.has(detailUrl)) continue;
+let title = '';
+const h3 = /<h3[^>]*>[\s\S]*?<a[^>]*title="([^"]+)"/.exec(chunk)
+|| /class="module-(?:item-title|poster-item-title)[^"]*"[^>]*>([\s\S]{0,80}?)<\//.exec(chunk)
+|| /<a[^>]*href="[^"]*\/vod\/detail\/id\/\d+[^"]*"[^>]*title="([^"]+)"/.exec(chunk);
+if (h3) title = stripTags(h3[1]);
+const img = /<img[^>]*(?:data-src|data-original)="([^"]+)"/.exec(chunk) || /<img[^>]*src="([^"]+)"/.exec(chunk);
+let pic = img? absUrl(site.url, img[1]): '';
+if (/imagehub|loading|placeholder|nopic/i.test(pic)) {
+const img2 = /<img[^>]*data-src="([^"]+)"/.exec(chunk);
+pic = img2? absUrl(site.url, img2[1]): '';
+}
+if (!title && img) { const alt = /<img[^>]*alt="([^"]+)"/.exec(chunk); if (alt) title = stripTags(alt[1]);}
+if (!title) continue;
+const remarkM = /class="video-serial"[^>]*>([\s\S]{0,60}?)<\/a>/.exec(chunk)
+|| /class="module-item-(?:text|note)"[^>]*>([\s\S]{0,60}?)<\//.exec(chunk)
+|| /class="module-item-caption"[^>]*>([\s\S]{0,200}?)<\/div>/.exec(chunk);
+const remark = remarkM? stripTags(remarkM[1]): '';
+seen.add(detailUrl);
+vods.push({ rid: detailUrl, name: title, pic, remark});
+if (vods.length >= 60) break;
+}
+return vods;
+}
+async function maccmsCategory(site, stdId, pg, ext) {
+const catId = await resolveCat(site, stdId, ext && ext.probeTypemap);
+if (catId === null) return [];
+let r = await siteFetch(site, maccmsUrl(site, catId, pg, ext), { timeout: 8000, maxMirrors: ext && ext.probeTypemap ? 2 : 1 });
+let vods = parseMaccmsList(site, r.text);
+if (!vods.length && site.type === 'wogg') {
+r = await siteFetch(site, maccmsUrl(site, catId, pg, ext, true), { timeout: 10000});
+vods = parseMaccmsList(site, r.text);
+}
+return vods;
+}
+async function maccmsSearch(site, key, pg) {
+const path = site.type === 'wogg'
+? '/vodsearch/-------------.html?wd=' + encodeURIComponent(key) + '&submit='
+: '/index.php/vod/search/page/' + pg + '/wd/' + encodeURIComponent(key) + '.html';
+const r = await siteFetch(site, path, { timeout: 10000});
+return parseMaccmsList(site, r.text);
+}
+
+// ---------- 花园海报 (照 py AniList->Kitsu->Bangumi, 缓存含负缓存) ----------
+const posterCache = new Map();
+async function gardenPoster(name) {
+name = S(name).trim();
+if (!name) return '';
+if (posterCache.has(name)) return posterCache.get(name);
+const cands = [name];
+const stripped = name.replace(/\s*(?:第\s*\d+\s*[季部]|Season\s*\d+|S\d{1,2})$/i, '').trim();
+if (stripped && stripped!== name) cands.push(stripped);
+let pic = '';
+for (const cand of cands) {
+if (pic) break;
+try {
+const r = await httpFetch('https://graphql.anilist.co', {
+method: 'POST', timeout: 5000,
+headers: { 'Content-Type': 'application/json'},
+body: JSON.stringify({ query: 'query($s:String){Page(perPage:1){media(search:$s,type:ANIME){coverImage{large}}}}', variables: { s: cand}}),
+});
+const j = JSON.parse(r.text);
+const med = j && j.data && j.data.Page && j.data.Page.media;
+if (med && med[0] && med[0].coverImage && med[0].coverImage.large) pic = med[0].coverImage.large;
+} catch (e) {}
+if (pic) break;
+try {
+const r = await httpFetch('https://kitsu.io/api/edge/anime?filter[text]=' + encodeURIComponent(cand) + '&page[limit]=1', {
+timeout: 5000, headers: { Accept: 'application/vnd.api+json'},
+});
+const j = JSON.parse(r.text);
+const d = (j.data || [])[0];
+if (d && d.attributes && d.attributes.posterImage && d.attributes.posterImage.large) pic = d.attributes.posterImage.large;
+} catch (e) {}
+if (pic) break;
+try {
+const r = await httpFetch('https://api.bgm.tv/v0/search/subject?page=1&limit=3', {
+method: 'POST', timeout: 4000, headers: { 'Content-Type': 'application/json'},
+body: JSON.stringify({ keyword: cand, filter: { type: 2}}),
+});
+const j = JSON.parse(r.text);
+const it = (j.data || [])[0];
+if (it && it.images) pic = it.images.large || it.images.common || '';
+} catch (e) {}
+}
+if (posterCache.size > 400) posterCache.clear();
+posterCache.set(name, pic);
+return pic;
+}
+const G_TAG = /^(?:\d{4}|\d{1,4}[-~]\d{1,4}|\d{1,3}|S\d{2}E\d{2,3}|E\d{1,3}|AVC|HEVC|AAC|FLAC|GB|BIG5|CHS|CHT|JPN|ENG|WEBRip|BDRip|WEBDL|1080P|720P|2160P|480P|4K|2K|HDR|60FPS|国语|粤语|简体|繁体|简繁|双语|内嵌|外挂|字幕|生肉|熟肉|CH|JP|全集|合集|完结|连载|番剧|国漫|日漫|剧场版|动画|漫画|特摄|日剧|美剧|剧集|综艺|音乐|游戏|其他|TV|OVA|OAD|SP|Movie|NCOP|NCED)$/i;
+const G_GRP = /(?:字幕社|字幕组|制作组|压制组|Raw|Sub|Fansub|\d{4}(?:春|夏|秋|冬)(?:季|新)(?:日剧|日漫|新番|档))/i;
+const G_EP = /^(?:第?\s*\d{1,4}\s*[话集期回]|E[Pp]?\d{1,3})$/;
+function gardenCleanTitle(title) {
+title = S(title);
+if (!title) return '';
+const plain = title.split(/\[[^\]]*\]|【[^】]*】/).map((p) => p.trim().replace(/^[-_·|/｜\t]+|[-_·|/｜\t]+$/g, '')).filter(Boolean);
+if (plain.length) {
+let cand = plain[0].replace(/[\s\-·]*(?:19|20)\d{2}$/, '').replace(/\s*第?\s*\d{1,4}\s*[话話集期回卷]\s*$/, '').split(/\s*[/｜]\s*/)[0].trim();
+if (cand.length >= 2 &&!G_EP.test(cand)) return cand.slice(0, 36);
+}
+const segs = [];
+for (const m of title.matchAll(/【([^】]{1,40})】/g)) segs.push(m[1]);
+const bracket = [...title.matchAll(/\[([^\[\]]{1,40})\]/g)].map((m) => m[1]);
+segs.push(...bracket.slice(1));
+for (const s0 of segs) {
+const s = s0.trim();
+if (!s || G_TAG.test(s) || G_GRP.test(s) || G_EP.test(s)) continue;
+if (/^[A-Za-z0-9 \-]+$/.test(s) && plain.length) continue;
+return s.slice(0, 36);
+}
+let t = title.trim().replace(/^(?:\[[^\]]*\]|]*】)\s*/, '').trim();
+if (t) {
+const t2 = t.split(/\s*[/｜]\s*/)[0].trim();
+if (t2.length >= 2 &&!G_EP.test(t2)) return t2.slice(0, 36);
+}
+return title.trim().replace(/^[【\[]|[\]】]$/g, '').slice(0, 36);
+}
+function gardenVods(data, poster) {
+const vods = [];
+for (const it of ((data && data.resources) || [])) {
+const fansub = (it.fansub && it.fansub.name) || '';
+const sz = ((it.size || 0) / 1073741824).toFixed(1);
+const full = it.title || '';
+vods.push({
+rid: 'g:' + (it.provider || 'dmhy') + ':' + (it.providerId || it.id),
+name: gardenCleanTitle(full) || full.slice(0, 24), pic: poster || '',
+remark: (fansub || '压制组') + ' | ' + (it.type || '动画') + ' | ' + sz + 'GB',
+});
+}
+return vods;
+}
+async function gardenSearch(site, key, pg) {
+const data = await siteJson(site, '/resources?search=' + encodeURIComponent(key) + '&pageSize=30&page=' + pg, { timeout: 12000, headers: { Accept: 'application/json'}});
+const poster = ((data.resources || []).length)? await gardenPoster(key): '';
+const dmhy = (async () => {
+try {
+const sub = { id: site.id, type: 'dmhy', urls: site.dmhyUrls, url: site.dmhyUrl, deadUntil: 0};
+const r = await siteFetch(sub, '/topics/list?keyword=' + encodeURIComponent(key) + '&page=' + pg, { timeout: 12000});
+site.dmhyUrl = sub.url;
+return dmhyParse(sub, r.text, poster);
+} catch (e) { return [];}
+})();
+const [d] = await Promise.all([dmhy]);
+return gardenVods(data, poster).concat(d);
+}
+function dmhyParse(sub, html, poster) {
+const vods = [];
+for (const m of S(html).matchAll(/<td class="title">[\s\S]*?<a href="([^"]*\/topics\/view\/[^"]*)"[^>]*>([\s\S]{0,300}?)<\/a>/g)) {
+const title = stripTags(m[2]);
+if (!title) continue;
+vods.push({
+rid: 'dmhy::' + absUrl(sub.url, m[1]),
+name: gardenCleanTitle(title) || title.slice(0, 24), pic: poster || '', remark: '动漫花园',
+});
+if (vods.length >= 40) break;
+}
+return vods;
+}
+async function gardenCategory(site, cls, pg) {
+const typeMapG = { '动漫': '动画', '剧集': '剧集', '综艺': '综艺', '电影': '剧场版'};
+let q = '/resources?pageSize=30&page=' + pg;
+if (typeMapG[cls]) q += '&type=' + encodeURIComponent(typeMapG[cls]);
+const data = await siteJson(site, q, { timeout: 12000, headers: { Accept: 'application/json'}});
+const vods = gardenVods(data, '');
+// 分类页逐条补海报, 并发 + 总时限 (照 py)
+const names = [...new Set(vods.map((v) => v.name))].slice(0, 30);
+const pics = {};
+await parallel(names, async (n) => { pics[n] = await gardenPoster(n); return null;}, 6000);
+for (const v of vods) v.pic = pics[v.name] || '';
+return vods;
+}
+
+// ---------- 各站搜索/分类适配 (照 py 同名函数) ----------
+function linkVod(url, name, remark) { return { rid: url, name: stripTags(name) || url, pic: '', remark: remark || ''};}
+async function siteSearch(site, key, pg) {
+const t = site.type;
+if (t === 'webshare' || t === 'wogg') return maccmsSearch(site, key, pg);
+if (t === 'kkpan') {
+const d = await siteJson(site, '/api/resources/public?page=' + pg + '&limit=24&search=' + encodeURIComponent(key));
+return (d.data || []).map((it) => ({ rid: 'kk:' + it.id, name: it.file_name || '', pic: '', remark: (Math.round((it.file_size || 0) / 107374182.4) / 10) + 'G'}));
+}
+if (t === 'jike') {
+const d = await siteJson(site, '/api/search?keyword=' + encodeURIComponent(key) + '&limit=50');
+const items = ((d.data || {}).items) || [];
+const vods = items.filter((it) => it.source_link).map((it) => linkVod(it.source_link, S(it.title).replace(/<\/?em>/g, ''), S(it.update_time).slice(0, 16)));
+const kw = normTitle(key);
+const cover = (title) => {
+const tt = normTitle(title); let best = 0;
+for (let i = 0; i < kw.length; i++) for (let j = 0; j < tt.length; j++) { let k = 0; while (kw[i + k] && kw[i + k] === tt[j + k]) k++; if (k > best) best = k;}
+return best;
+};
+vods.sort((a, b) => {
+const ta = normTitle(a.name), tb = normTitle(b.name);
+const ha = kw && ta.includes(kw)? 0: 1, hb = kw && tb.includes(kw)? 0: 1;
+if (ha!== hb) return ha - hb;
+if (ha === 0) return ta.length - tb.length;
+return cover(b.name) - cover(a.name);
+});
+return vods;
+}
+if (t === 'dapanso') {
+const r = await siteFetch(site, '/search?keyword=' + encodeURIComponent(key) + '&page=' + pg, { timeout: 12000});
+const vods = [];
+for (const chunk of r.text.split(/<div class="item(?: |")/).slice(1)) {
+const tm = /class="title"[^>]*>((?:(?!<\/a>).)*)<\/a>/.exec(chunk);
+if (!tm) continue;
+const title = stripTags(tm[1]).slice(0, 40);
+if (!title) continue;
+const pans = extractPans(chunk);
+const urls = [];
+for (const k of Object.keys(pans.five)) urls.push(...pans.five[k].map((u) => [FIVE_BY_KIND[k].line, u]));
+for (const k of Object.keys(pans.other)) urls.push(...pans.other[k].map((u) => [k, u]));
+for (const [kind, u] of [...new Map(urls.map((x) => [x[1], x])).values()]) {
+vods.push(linkVod(u, title, kind));
+}
+}
+return vods;
+}
+if (t === 'pansou') {
+const d = await siteJson(site, '/api/search?kw=' + encodeURIComponent(key), { timeout: 12000});
+const mbt = ((d.data || {}).merged_by_type) || {};
+const vods = [], perKind = {};
+for (const list of Object.values(mbt)) {
+for (const it of (list || [])) {
+let u = S(it.url).trim();
+if (!u) continue;
+const pans = extractPans(u);
+const fiveKind = Object.keys(pans.five)[0];
+const otherKind = Object.keys(pans.other)[0];
+if (!fiveKind &&!otherKind) continue;
+const label = fiveKind? FIVE_BY_KIND[fiveKind].line: otherKind;
+if ((perKind[label] || 0) >= 15) continue;
+const pwd = S(it.password).trim();
+if (pwd &&!u.includes('?')) u += '?pwd=' + encodeURIComponent(pwd);
+perKind[label] = (perKind[label] || 0) + 1;
+vods.push(linkVod(u, S(it.note).trim() || u, label));
+}
+}
+return vods;
+}
+if (t === 'psou') {
+const r = await siteFetch(site, '/api/front/search_start', {
+method: 'POST', timeout: 10000,
+headers: { 'Content-Type': 'application/x-www-form-urlencoded'},
+body: 'title=' + encodeURIComponent(key),
+});
+const d = JSON.parse(r.text);
+const vods = [];
+for (const it of (((d.data || {}).local) || [])) {
+let u = S(it.url).trim();
+const pans = extractPans(u);
+const label = Object.keys(pans.five)[0]? FIVE_BY_KIND[Object.keys(pans.five)[0]].line: Object.keys(pans.other)[0];
+if (!label) continue;
+const pwd = S(it.code).trim();
+if (pwd &&!u.includes('?')) u += '?pwd=' + encodeURIComponent(pwd);
+vods.push(linkVod(u, S(it.title).replace(/<\/?em>/g, ''), label + ' ' + S(it.datetime).slice(0, 10)));
+}
+return vods;
+}
+if (t === 'yunso') {
+const d = await siteJson(site, '/api/Core/search2?wd=' + encodeURIComponent(key), { timeout: 10000});
+const html = S(d.data).replace(/\\\//g, '/');
+const vods = [], seen = new Set();
+for (const m of html.matchAll(/<a\b[^>]*?url="([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g)) {
+let u = m[1].trim().replace(/[?&]+$/, '');
+const pans = extractPans(u);
+const label = Object.keys(pans.five)[0]? FIVE_BY_KIND[Object.keys(pans.five)[0]].line: Object.keys(pans.other)[0];
+if (!label || seen.has(u)) continue;
+seen.add(u);
+const pm = /\bpa="([^"]*)"/.exec(m[2] || '');
+const pwd = pm? pm[1].trim(): '';
+if (pwd &&!u.includes('?')) u += '?pwd=' + encodeURIComponent(pwd);
+vods.push(linkVod(u, stripTags(m[3]), label));
+if (vods.length >= 40) break;
+}
+return vods;
+}
+if (t === 'qupan') {
+const r = await siteFetch(site, '/search', {
+method: 'POST', timeout: 10000,
+headers: { 'Content-Type': 'application/json', Origin: 'https://b.funletu.com', Referer: 'https://b.funletu.com/search'},
+body: JSON.stringify({ keyword: key, categoryid: 0, filetypeid: 1, courseid: 1, page: Number(pg) || 1, pageSize: 15, sortBy: 'sort', order: 'desc', offset: 0}),
+});
+const d = JSON.parse(r.text);
+if (d.code!== 200) return [];
+return (((d.data || {}).list) || []).filter((it) => it.url)
+.map((it) => linkVod(it.url, S(it.title).replace(/<\/?em>/g, ''), S(it.updatetime)));
+}
+if (t === 'aipan') {
+const d = await siteJson(site, '/api/movies/search?q=' + encodeURIComponent(key));
+return (d.movies || []).map((m) => ({ rid: 'ap:' + m.id, name: m.title || '', pic: m.cover || '', remark: m.subtitle || S(m.rate || '')}));
+}
+if (t === 'mipan') {
+if (!site.token) {
+try {
+const d0 = await siteJson(site, '/api/token', { timeout: 6000});
+site.token = d0.token || (d0.data || {}).token || '';
+} catch (e) { site.token = '';}
+}
+if (!site.token) return [];
+const r = await siteFetch(site, '/api/search', {
+method: 'POST', timeout: 10000,
+headers: { 'Content-Type': 'application/json', 'x-mipan-token': site.token},
+body: JSON.stringify({ kw: key, page: Number(pg) || 1}),
+});
+const d = JSON.parse(r.text);
+const dd = d.data || {};
+const pairs = Array.isArray(dd)? dd.map((it) => [null, it])
+: Object.entries(dd.merged_by_type || {}).flatMap(([typ, arr]) => (arr || []).map((it) => [typ, it]));
+const vods = [], seen = new Set();
+for (const [, it] of pairs) {
+if (!it || typeof it!== 'object') continue;
+const pans = extractPans(S(it.url || it.link));
+const fiveKind = Object.keys(pans.five)[0];
+const otherKind = Object.keys(pans.other)[0];
+let u = fiveKind? pans.five[fiveKind][0]: (otherKind? pans.other[otherKind][0]: '');
+if (!u || seen.has(u)) continue;
+const pwd = S(it.password);
+if (pwd &&!u.includes('?pwd=')) u += '?pwd=' + pwd;
+seen.add(u);
+const label = fiveKind? FIVE_BY_KIND[fiveKind].line: otherKind;
+vods.push(linkVod(u, S(it.note || it.title || it.name).replace(/<\/?em>/g, ''), label));
+if (vods.length >= 30) break;
+}
+return vods;
+}
+if (t === 'zhinan') {
+const r = await siteFetch(site, '/?s=' + encodeURIComponent(key) + (pg > 1? '&paged=' + pg: ''));
+return wpParse(site, r.text);
+}
+if (t === 'shuangxing') {
+const r = await siteFetch(site, '/search/?keyword=' + encodeURIComponent(key) + '&page=' + pg);
+return htmlLinkParse(site, r.text);
+}
+if (t === 'gardenmix') return gardenSearch(site, key, pg);
+return [];
+}
+function wpParse(site, html) {
+const vods = [], seen = new Set();
+for (const m of S(html).matchAll(/<a[^>]*href="([^"]*\/book[^"]*)"([^>]*)>([\s\S]{0,600}?)<\/a>/g)) {
+const href = m[1];
+if (!/\/book[^/]*\/\d+[^/]*\.html$|\/books?\/\d+/.test(href)) continue;
+const img = /<img[^>]*(?:src|data-src)="([^"]+)"/.exec(m[3]);
+const alt = /<img[^>]*alt="([^"]+)"/.exec(m[3]);
+const titleM = /title="([^"]+)"/.exec(m[2] || '');
+const title = stripTags((titleM && titleM[1]) || (alt && alt[1]) || m[3]);
+if (!title || title.length < 2) continue;
+const url = absUrl(site.url, href);
+if (seen.has(url)) continue;
+seen.add(url);
+vods.push({ rid: url, name: title, pic: img? absUrl(site.url, img[1]): '', remark: ''});
+}
+return vods;
+}
+function htmlLinkParse(site, html) {
+const vods = [], seen = new Set();
+for (const m of S(html).matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]{0,400}?)<\/a>/g)) {
+const href = m[1];
+if (/^(javascript|#|mailto)/.test(href)) continue;
+let title = stripTags(m[2]);
+const img = /<img[^>]*(?:src|data-src)="([^"]+)"/.exec(m[2]);
+const alt = /<img[^>]*alt="([^"]+)"/.exec(m[2]);
+if ((!title || title.length < 4) && alt) title = stripTags(alt[1]);
+if (!title || title.length < 4) continue;
+const full = absUrl(site.url, href);
+if (seen.has(full) || full.replace(/\/$/, '') === site.url) continue;
+seen.add(full);
+vods.push({ rid: full, name: title.slice(0, 80), pic: img? absUrl(site.url, img[1]): '', remark: ''});
+if (vods.length >= 60) break;
+}
+return vods;
+}
+async function siteCategory(site, cls, pg, ext) {
+const t = site.type;
+if (t === 'webshare' || t === 'wogg') {
+if (cls === '热播') return maccmsCategory(site, '2', pg, Object.assign({}, ext, { by: ext.by || 'hits'}));
+return maccmsCategory(site, STD_CAT[cls], pg, ext);
+}
+if (t === 'kkpan') {
+if (cls!== '热播' && cls!== '短剧') return [];
+const d = await siteJson(site, '/api/resources/public?page=' + pg + '&limit=24');
+return (d.data || []).map((it) => ({ rid: 'kk:' + it.id, name: it.file_name || '', pic: '', remark: S(it.created_at).slice(0, 10)}));
+}
+if (t === 'jike') {
+if (cls!== '热播') return [];
+const d = await siteJson(site, '/api/contents/?page=' + pg);
+return (((d.data || {}).items) || []).filter((it) => it.source_link)
+.map((it) => linkVod(it.source_link, S(it.title).replace(/<\/?em>/g, ''), S(it.update_time).slice(0, 16)));
+}
+if (t === 'aipan') {
+if (!['热播', '电影', '剧集'].includes(cls)) return [];
+const d = await siteJson(site, '/api/movies/list?page=' + pg + '&pageSize=30');
+const items = d.movies || (d.data || {}).movies || [];
+return items.map((m) => ({ rid: 'ap:' + m.id, name: m.title || '', pic: m.cover || '', remark: S(m.rate || '')}));
+}
+if (t === 'zhinan') {
+const cat = { '热播': 'zuixin', '电影': 'dianying', '剧集': 'juji'}[cls];
+if (!cat) return [];
+const r = await siteFetch(site, '/books/' + cat + (pg > 1? '/page/' + pg: ''));
+return wpParse(site, r.text);
+}
+if (t === 'shuangxing') {
+if (cls!== '热播') return [];
+const r = await siteFetch(site, '/?page=' + pg);
+return htmlLinkParse(site, r.text);
+}
+if (t === 'gardenmix') {
+if (!['热播', '电影', '剧集', '综艺', '动漫'].includes(cls)) return [];
+return gardenCategory(site, cls, pg);
+}
+// 搜索型站: 分类页用分类词搜索兜底 (仅站点胶囊单选时调用)
+const kw = cls === '热播'? '2026': cls;
+return siteSearch(site, kw, pg);
+}
+const RELIABLE = ['多多', '欧歌', '爱盼', '卡卡', '即刻', '指南', '花园', '大盘搜', '盘搜3', '盘搜', '盘搜2', '小云搜', '皮搜', '觅盘', '趣盘'];
+const byReliable = (a, b) => {
+const ia = RELIABLE.indexOf(a.id), ib = RELIABLE.indexOf(b.id);
+return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+};
+const CATEGORY_SITES = SITES.filter((s) => !SEARCH_ONLY.has(s.id)).slice().sort(byReliable);
+const SEARCH_SITES = SITES.slice().sort(byReliable);
+
+const REMARK_DROP = new Set([...SITE_DEFS.map((d) => d[0]), '动漫花园', '青木', '赤火', '黄土', '白金', '黑水',
+'夸克', 'UC', '百度', '阿里', '天翼', '移动', '123', '115', '迅雷', '光鸭', '磁力', '小飞机', '蓝奏', '蓝奏云', '移动云盘']);
+function cleanRemark(r) {
+// v261: 海报角标去站名, 只留集数/画质等信息, 没有就空
+let out = S(r).trim();
+for (const name of REMARK_DROP) {
+if (out === name) return '';
+if (out.startsWith(name + ' | ')) out = out.slice(name.length + 3).trim();
+if (out.startsWith(name + '|')) out = out.slice(name.length + 1).trim();
+}
+return out.replace(/^\|\s*/, '').replace(/\s*\|\s*$/, '').trim();
+}
+function toVod(site, v) {
+return {
+vod_id: vodIdOf(site.id, v.rid, v.name, v.pic),
+vod_name: v.name, vod_pic: v.pic || '',
+vod_remarks: cleanRemark(v.remark),
+};
+}
+
+// ---------- 详情盘链提取 ----------
+async function detailPans(site, rid) {
+// 返回 {five:{kind:[url]}, other:{name:[url]}, title, pic, content}
+const t = site? site.type: '';
+if (!site || panKindOf(rid) || extractPans(rid).other && Object.keys(extractPans(rid).other).length) {
+const pans = extractPans(rid);
+if (Object.keys(pans.five).length || Object.keys(pans.other).length) return {...pans, title: '', pic: '', content: ''};
+}
+if (t === 'webshare' || t === 'wogg') {
+const r = await absFetch(site, rid, { timeout: 12000});
+let pans = { five: {}, other: {}};
+const clips = [...r.text.matchAll(/data-clipboard-text="([^"]+)"/g)].map((m) => decodeEnt(m[1]));
+if (clips.length) pans = extractPans(clips.join('\n'));
+if (!Object.keys(pans.five).length &&!Object.keys(pans.other).length) pans = extractPans(r.text);
+const h1 = /<h1[^>]*>([\s\S]{0,200}?)<\/h1>/.exec(r.text);
+const img = /class="module-item-pic"[\s\S]{0,400}?<img[^>]*(?:data-src|src)="([^"]+)"/.exec(r.text)
+|| /class="video-cover"[\s\S]{0,400}?<img[^>]*(?:data-src|src)="([^"]+)"/.exec(r.text);
+const intro = /class="module-info-introduction-content"[^>]*>([\s\S]{0,3000}?)<\/div>/.exec(r.text)
+|| /class="vod_content"[^>]*>([\s\S]{0,3000}?)<\/div>/.exec(r.text)
+|| /<meta name="description" content="([^"]+)"/.exec(r.text);
+return {...pans, title: h1? stripTags(h1[1]): '', pic: img? absUrl(site.url, img[1]): '', content: intro? stripTags(intro[1]): ''};
+}
+if (t === 'kkpan') {
+const d = await siteJson(site, '/api/resources/public/' + rid.split(':').slice(1).join(':'));
+const dd = d.data || {};
+let pans = extractPans(S(dd.share_link));
+if (!Object.keys(pans.five).length &&!Object.keys(pans.other).length) pans = extractPans(JSON.stringify(dd));
+return {...pans, title: dd.file_name || '', pic: '', content: dd.description || ''};
+}
+if (t === 'aipan') {
+const d = await siteJson(site, '/api/movies/detail/' + rid.split(':').slice(1).join(':'));
+let pans = { five: {}, other: {}};
+for (const pl of (d.panLinks || [])) {
+const p = extractPans(S(pl.url || pl.link));
+for (const k of Object.keys(p.five)) pans.five[k] = [...new Set([].concat(pans.five[k] || [], p.five[k]))];
+for (const k of Object.keys(p.other)) pans.other[k] = [...new Set([].concat(pans.other[k] || [], p.other[k]))];
+}
+if (!Object.keys(pans.five).length &&!Object.keys(pans.other).length) pans = extractPans(JSON.stringify(d));
+return {...pans, title: d.title || '', pic: d.cover || '', content: d.synopsis || ''};
+}
+if (t === 'gardenmix') {
+if (rid.startsWith('dmhy::')) {
+const url = rid.slice(6);
+const r = await httpFetch(url, { timeout: 15000});
+const h = /<h3[^>]*>([\s\S]{0,300}?)<\/h3>/.exec(r.text) || /<h1[^>]*>([\s\S]{0,300}?)<\/h1>/.exec(r.text);
+const title = h? stripTags(h[1]): '';
+return {...extractPans(r.text), title: gardenCleanTitle(title) || title, pic: '', content: title};
+}
+const parts = rid.split(':');
+const d = await siteJson(site, '/detail/' + parts[1] + '/' + parts[2], { timeout: 12000, headers: { Accept: 'application/json'}});
+const res = d.resource || {};
+const title = res.title || '';
+const fansub = (res.fansub && res.fansub.name) || '';
+const content = (fansub || '压制组') + ' | ' + ((res.size || 0) / 1073741824).toFixed(1) + 'GB\n' + title;
+return {...extractPans(JSON.stringify(d)), title: gardenCleanTitle(title) || title, pic: '', content};
+}
+// 指南/双星等页面型 + 链接型
+const pans0 = extractPans(rid);
+if (Object.keys(pans0.five).length || Object.keys(pans0.other).length) return {...pans0, title: '', pic: '', content: ''};
+const r = await absFetch(site, rid, { timeout: 15000});
+let text = r.text.replace(/(https?:\/\/[^\s"'<>]+)[\s\S]{0,30}?提取码[\s:：]*([a-zA-Z0-9]{4})/g, '$1?pwd=$2');
+const h = /<h4[^>]*>([\s\S]{0,200}?)<\/h4>/.exec(r.text) || /<h1[^>]*>([\s\S]{0,200}?)<\/h1>/.exec(r.text)
+|| /<title>([\s\S]{0,200}?)<\/title>/.exec(r.text);
+return {...extractPans(text), title: h? stripTags(h[1]): '', pic: '', content: ''};
+}
+function mergePans(dst, src) {
+for (const k of Object.keys(src.five || {})) dst.five[k] = [...new Set([].concat(dst.five[k] || [], src.five[k]))];
+for (const k of Object.keys(src.other || {})) dst.other[k] = [...new Set([].concat(dst.other[k] || [], src.other[k]))];
+}
+// 同名聚合: 搜全部站同名条目补盘链 (照 py _pan_groups_by_name 思路, 限时限量)
+async function sameNamePans(title, excludeSite) {
+const out = { five: {}, other: {}};
+if (!title || title.length < 2) return out;
+const cands = await parallel(SITES, async (site) => {
+try {
+const vods = await siteSearch(site, title, 1);
+return vods.filter((v) => nameLike(title, v.name)).slice(0, 3).map((v) => ({ site, v}));
+} catch (e) { return [];}
+}, 6000);
+const flat = (cands.flat ? cands.flat() : cands).filter(Boolean);
+// 接口型站优先 (详情快), maccms 放后面
+const fast = ['趣盘', '盘搜', '盘搜2', '盘搜3', '大盘搜', '小云搜', '皮搜', '即刻', '觅盘', '爱盼', '卡卡'];
+flat.sort((a, b) => (fast.includes(a.site.id)? 0: 1) - (fast.includes(b.site.id)? 0: 1));
+const picked = flat.slice(0, 8);
+log('same-name', title, 'cands=' + flat.length, 'picked=' + picked.map((p) => p.site.id).join(','));
+await parallel(picked, async ({ site, v}) => {
+try { mergePans(out, await detailPans(site, v.rid));} catch (e) { warn('same-name detail fail', site.id, e && e.message);}
+return null;
+}, 6000);
+return out;
+}
+
+// ---------- VIP 服务端 (照 v252 token 拿法) ----------
+let srvRef = null, tokenCache = '', tokenAt = 0;
+async function getToken(req) {
+try {
+const t252 = globalThis.__YINGTAN252_TEST;
+if (t252 && t252.state && t252.state.token) return S(t252.state.token);
+} catch (e) {}
+const srv = (req && req.server) || srvRef;
+if (srv && srv.db) {
+srvRef = srv;
+if (tokenCache && Date.now() - tokenAt < 30000) return tokenCache;
+try {
+const o = await srv.db.getObjectDefault('/caidou_vip252', {});
+tokenCache = o && o.token? S(o.token): '';
+tokenAt = Date.now();
+return tokenCache;
+} catch (e) {}
+}
+return '';
+}
+async function vipPost(req, path, body, timeout) {
+const token = await getToken(req);
+if (!token) return { status: 401, json: { ok: false, error: 'no-token'}, noToken: true};
+try {
+const r = await httpFetch(API + path, {
+method: 'POST', timeout: timeout || 25000,
+headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+body: JSON.stringify(body),
+});
+let json = null;
+try { json = JSON.parse(r.text);} catch (e) {}
+return { status: r.status, json};
+} catch (e) {
+warn('vip server unreachable', path, e && e.message);
+return { status: 0, json: null};
+}
+}
+async function toast(req, message) {
+try {
+const mtd = (req && req.server && req.server.messageToDart) || globalThis.messageToDart;
+if (mtd) await mtd.call(req && req.server, { action: 'toast', opt: { message, duration: 5}});
+} catch (e) {}
+}
+
+// ---------- 集名 (照 py _ep_display) ----------
+const EP_RES = [/[Ss]\d{1,2}[Ee](\d{1,3})/, /\b[Ee][Pp]?(\d{1,3})\b/, /第\s*(\d{1,3})\s*[集期话回]/, /^(\d{1,3})[._\-]/, /\[(\d{1,3})\]/];
+function epNum(fname, idx) {
+const base = S(fname).replace(/\.[a-zA-Z0-9]{2,4}$/, '');
+for (const rx of EP_RES) { const m = rx.exec(base); if (m) return Number(m[1]);}
+return idx;
+}
+function fmtSize(sz) {
+sz = Number(sz) || 0;
+if (sz >= 1073741824) return (sz / 1073741824).toFixed(1) + 'G';
+if (sz > 0) return Math.round(sz / 1048576) + 'M';
+return '';
+}
+function epDisplay(title, fname, idx, size) {
+const base = S(fname).replace(/\.[a-zA-Z0-9]{2,4}$/, '').trim() || S(fname);
+let num = null;
+for (const rx of EP_RES) { const m = rx.exec(base); if (m) { num = Number(m[1]); break;}}
+let name;
+if (num!== null) name = '第' + String(num).padStart(2, '0') + '集';
+else if (/[一-鿿]/.test(base) && base.length <= 24) name = base;
+else if (title &&!title.startsWith('http')) name = idx === 1? title: title + ' ' + String(idx).padStart(2, '0');
+else name = base.slice(0, 20);
+const parts = [];
+const mq = /4320p|2160p|1080p|720p|[48][Kk]/i.exec(base);
+if (mq) {
+const q = { '2160P': '4K', '4320P': '8K'}[mq[0].toUpperCase()] || mq[0];
+if (!name.includes(q)) parts.push(q);
+}
+const sz = fmtSize(size);
+if (sz) parts.push(sz);
+const me = /\.([a-zA-Z0-9]{2,4})$/.exec(S(fname).trim());
+if (me) parts.push(me[1].toUpperCase());
+if (parts.length) name += parts.join('·');
+return safe(name) || ('第' + String(idx).padStart(2, '0') + '集');
+}
+const VIDEO_EXT = /\.(mp4|mkv|ts|iso|rmvb|avi|mov|mpeg|mpg|wmv|3gp|asf|m4v|flv|vob|strm|tp|f4v|webm|m2ts|ogv)$/i;
+const NON_VIDEO_EXT = /\.(srt|ass|ssa|txt|jpg|jpeg|png|gif|webp|nfo|torrent|zip|rar|7z|mp3|flac|wav)$/i;
+
+const playIdOf = (o) => 'wcs1.' + b64e(o);
+const urlCache = new Map(); // playId -> {url,header,size,name,formatType,at} 测速后播放复用
+async function serverPanUrl(req, p) {
+const hit = urlCache.get(playIdOf(p));
+if (hit && Date.now() - hit.at < 300000) return hit;
+const r = await vipPost(req, '/api/vip/pan-url', {
+kind: p.kind, shareUrl: p.shareUrl, passcode: p.passcode || undefined,
+fid: p.fid, fidToken: p.fidToken || undefined, extra: p.extra || undefined,
+}, 30000);
+if (r.status === 401 || r.status === 403) return { denied: true, status: r.status};
+if (r.status!== 200 ||!r.json ||!r.json.ok ||!r.json.url) {
+return { fail: (r.json && r.json.error) || ('服务端取链失败 HTTP ' + r.status), status: r.status};
+}
+const out = {
+url: S(r.json.url), header: r.json.header || {}, size: r.json.size || 0,
+name: r.json.name || p.name || '', formatType: r.json.formatType || '', at: Date.now(),
+};
+if (urlCache.size > 200) urlCache.clear();
+urlCache.set(playIdOf(p), out);
+return out;
+}
+
+// ---------- 详情组装 ----------
+async function buildVod(req, vodId, title, pic, content, pans) {
+const fiveLines = []; // {kind, shareUrl, eps:[{name,id}], probeMs}
+const token = await getToken(req);
+const jobs = [];
+for (const f of FIVE) {
+for (const url of (pans.five[f.kind] || []).slice(0, 3)) jobs.push({ kind: f.kind, shareUrl: url});
+}
+log('detail build', title, 'fiveJobs=' + jobs.length,
+'other=' + Object.entries(pans.other).map(([k, v]) => k + 'x' + v.length).join(','),
+'hasToken=' +!!token);
+// VIP 才调 pan-list 展开集数; 非 VIP 占位集 (线路照常显示, 点播 toast)
+const expanded = await parallel(jobs, async (job) => {
+const passcode = passcodeOf(job.shareUrl);
+let eps = null, denied = false;
+if (token) {
+const r = await vipPost(req, '/api/vip/pan-list', {
+kind: job.kind, shareUrl: job.shareUrl, passcode: passcode || undefined,
+}, 20000);
+if (r.status === 401 || r.status === 403) denied = true;
+else if (r.status === 200 && r.json && r.json.ok && Array.isArray(r.json.files)) {
+const files = r.json.files.filter((x) => x && x.fid!= null &&!NON_VIDEO_EXT.test(S(x.name)));
+files.sort((a, b) => epNum(a.name, 9999) - epNum(b.name, 9999) || S(a.name).localeCompare(S(b.name)));
+eps = files.slice(0, 500).map((x, i) => ({
+name: epDisplay(title, x.name, i + 1, x.size),
+id: playIdOf({ kind: job.kind, shareUrl: job.shareUrl, passcode, fid: S(x.fid), fidToken: x.fidToken || '', extra: x.extra || null, name: x.name || ''}),
+raw: { kind: job.kind, shareUrl: job.shareUrl, passcode, fid: S(x.fid), fidToken: x.fidToken || '', extra: x.extra || null, name: x.name || ''},
+}));
+if (!eps.length) eps = null;
+} else {
+warn('pan-list fail', job.kind, 'status=' + r.status, (r.json && r.json.error) || '');
+}
+}
+if (!eps) {
+eps = [{
+name: '播放',
+id: playIdOf({ kind: job.kind, shareUrl: job.shareUrl, passcode, fid: '', name: title || ''}),
+raw: { kind: job.kind, shareUrl: job.shareUrl, passcode, fid: '', name: title || ''},
+}];
+}
+return { kind: job.kind, shareUrl: job.shareUrl, eps, denied, placeholder: eps.length === 1 && eps[0].name === '播放'};
+}, 25000);
+for (const l of expanded) if (l) fiveLines.push(l);
+// 测速排序 (照 py _rank_groups: 取直链 + 2KB Range 量首包; 不通不丢, 排后面)
+const probeable = fiveLines.filter((l) =>!l.placeholder);
+if (probeable.length > 1) {
+await parallel(probeable.slice(0, 10), async (l) => {
+const t0 = Date.now();
+try {
+const out = await serverPanUrl(req, l.eps[0].raw);
+if (!out.url) { l.probeMs = 99999; return null;}
+const ctl = new AbortController();
+const timer = setTimeout(() => ctl.abort(), 5000);
+try {
+const res = await fetch(out.url, {
+headers: Object.assign({}, out.header || {}, { Range: 'bytes=0-2047', 'Accept-Encoding': 'identity'}),
+signal: ctl.signal,
+});
+if (res.status!== 200 && res.status!== 206) { l.probeMs = 99999; try { await res.body.cancel();} catch (e) {} return null;}
+const reader = res.body && res.body.getReader? res.body.getReader(): null;
+if (reader) { await reader.read(); try { await reader.cancel();} catch (e) {}}
+l.probeMs = Date.now() - t0;
+} finally { clearTimeout(timer);}
+} catch (e) { l.probeMs = 99999;}
+return null;
+}, 8000);
+log('probe', probeable.map((l) => FIVE_BY_KIND[l.kind].line + '=' + (l.probeMs == null? '-': l.probeMs + 'ms')).join(' '));
+}
+const kindOrder = { uc: 0, quark: 1, feijipan: 2, lanzou: 3, yidong: 4};
+fiveLines.sort((a, b) => {
+const pa = a.probeMs == null? 50000: a.probeMs;
+const pb = b.probeMs == null? 50000: b.probeMs;
+if ((pa < 99999)!== (pb < 99999)) return pa < 99999? -1: 1;
+if (pa < 99999 && pb < 99999 && pa!== pb) return pa - pb;
+if (kindOrder[a.kind]!== kindOrder[b.kind]) return kindOrder[a.kind] - kindOrder[b.kind];
+return b.eps.length - a.eps.length;
+});
+const froms = [], urls = [], links = [];
+const counters = {};
+for (const l of fiveLines) {
+const base = FIVE_BY_KIND[l.kind].line;
+const i = counters[l.kind] || 0;
+counters[l.kind] = i + 1;
+const name = lineName(base, i);
+froms.push(name);
+urls.push(l.eps.map((e) => e.name + '$' + e.id).join('#'));
+links.push({ name, url: l.shareUrl});
+}
+// 其它盘走中央 dr (五盘链不喂 dr); dr 空回退原始链
+const otherLinks = []; // v261: 只出五行线, 其它盘全部不出线 (pans.other 不再出线)
+if (otherLinks.length) {
+let pan = null;
+try {
+if (typeof dr === 'function') pan = await dr(otherLinks.map((l) => l.url), req);
+} catch (e) { warn('dr fail', e && e.message);}
+if (pan && pan.froms && pan.urls) {
+const df = S(pan.froms).split('$$$'), du = S(pan.urls).split('$$$');
+df.forEach((f, i) => {
+if (!du[i] || /免登|青木|赤火|黄土|白金|黑水|迅雷|百度|磁力/.test(f)) return;
+froms.push(f); urls.push(du[i]);
+});
+if (Array.isArray(pan.links)) links.push(...pan.links.filter((l) => !/迅雷|百度|磁力/.test(S(l && l.name)) && !/pan\.(?:xunlei|baidu)\.com/.test(S(l && l.url)) && !/^magnet:/i.test(S(l && l.url))));
+else links.push(...otherLinks);
+} else {
+const cnt = {};
+for (const l of otherLinks) {
+const i = cnt[l.name] || 0;
+cnt[l.name] = i + 1;
+const name = lineName(l.name, i);
+froms.push(name);
+urls.push('播放$' + l.url);
+links.push({ name, url: l.url});
+}
+warn('dr empty, raw other links', otherLinks.length);
+}
+}
+if (!froms.length) {
+froms.push('提示');
+urls.push('未找到网盘链接$' + TIP_ID);
+}
+log('detail lines', title, froms.join('/'));
+return {
+vod_id: vodId, vod_name: title || '五彩石影视', vod_pic: pic || '',
+vod_content: content || '', vod_play_from: froms.join('$$$'),
+vod_play_url: urls.join('$$$'), vod_links: links,
+};
+}
+
+// ---------- handlers ----------
+const cache = new Map();
+function cacheGet(k, ttl) {
+const e = cache.get(k);
+return e && Date.now() - e.at < ttl? e.v: null;
+}
+function cacheSet(k, v) {
+if (cache.size > 300) cache.clear();
+cache.set(k, { v, at: Date.now()});
+}
+function parseExt(body) {
+let ext = body.filters!= null? body.filters: (body.extend!= null? body.extend: (body.ext!= null? body.ext: {}));
+if (typeof ext === 'string') { try { ext = JSON.parse(ext);} catch (e) { ext = {};}}
+return ext || {};
+}
+const handlers = {
+home: async (req) => {
+const filters = {};
+for (const c of CLASSES) filters[c.type_id] = filterRows();
+let list = [];
+try { list = (await handlers.category({ body: { id: '热播', page: 1, extend: {}}, server: req && req.server})).list.slice(0, 60);}
+catch (e) { warn('home list fail', e && e.message);}
+log('home classes=' + CLASSES.length, 'list=' + list.length);
+return { class: CLASSES, filters, list};
+},
+category: async (req) => {
+const body = (req && req.body) || {};
+const cls = CLASSES.some((c) => c.type_id === S(body.id || body.tid))? S(body.id || body.tid): '热播';
+const page = Math.max(1, parseInt(body.page, 10) || 1);
+const ext = parseExt(body);
+const siteId = S(ext.site || '').trim();
+const ck = 'cat|' + cls + '|' + page + '|' + JSON.stringify(ext);
+const hit = cacheGet(ck, 600000);
+if (hit) { log('category cache', cls, page, hit.list.length); return hit;}
+let list = [];
+if (siteId && SITE_BY_ID[siteId]) {
+const site = SITE_BY_ID[siteId];
+site.deadUntil = 0;
+try {
+const vods = await siteCategory(site, cls, page, Object.assign({}, ext, { probeTypemap: true }));
+list = vods.map((v) => toVod(site, v));
+} catch (e) { warn('category site fail', siteId, cls, e && e.message);}
+log('category', cls, 'site=' + siteId, 'page=' + page, 'list=' + list.length);
+} else {
+const buckets = await parallel(CATEGORY_SITES, async (site) => {
+try {
+const vods = await siteCategory(site, cls, page, Object.assign({}, ext, { probeTypemap: false }));
+return vods.slice(0, 12).map((v) => toVod(site, v));
+} catch (e) { warn('category fail', site.id, cls, e && e.message); return [];}
+}, 18000, 6);
+// 轮流混排 + 同名去重 (海报优先保留)
+const queues = buckets.filter((b) => Array.isArray(b) && b.length);
+const seen = new Map();
+let progressed = true;
+while (progressed && list.length < 90) {
+progressed = false;
+for (const q of queues) {
+if (!q.length) continue;
+progressed = true;
+const v = q.shift();
+const key = normTitle(v.vod_name);
+if (key && seen.has(key)) {
+const prev = seen.get(key);
+if (!prev.vod_pic && v.vod_pic) { list[list.indexOf(prev)] = v; seen.set(key, v);}
+continue;
+}
+if (key) seen.set(key, v);
+list.push(v);
+if (list.length >= 90) break;
+}
+}
+if (!list.length) {
+const fb = await parallel(['大盘搜', '盘搜3', '卡卡', '爱盼'].map((id) => SITE_BY_ID[id]), async (site) => {
+try { return (await siteSearch(site, cls, page)).slice(0, 12).map((v) => toVod(site, v)); } catch (e) { return []; }
+}, 12000, 4);
+for (const b of fb) for (const v of (b || [])) list.push(v);
+log('category fallback search', cls, 'list=' + list.length);
+}
+log('category', cls, 'page=' + page, 'sites=' + queues.length, 'list=' + list.length,
+'posters=' + list.filter((v) => v.vod_pic).length);
+}
+const out = { page, pagecount: list.length >= 20? 999: page, limit: 90, total: list.length >= 20? 999999: list.length, list};
+if (list.length) cacheSet(ck, out);
+return out;
+},
+search: async (req) => {
+const wd = S(req.body && req.body.wd).trim();
+const page = Math.max(1, parseInt(req.body && req.body.page, 10) || 1);
+if (!wd) return { page, pagecount: page, limit: 0, total: 0, list: []};
+const ck = 'search|' + wd + '|' + page;
+const hit = cacheGet(ck, 120000);
+if (hit) { log('search cache', wd, hit.list.length); return hit;}
+const perSite = {};
+const buckets = await parallel(SEARCH_SITES, async (site) => {
+try {
+const vods = await siteSearch(site, wd, page);
+perSite[site.id] = vods.length;
+return vods.slice(0, 15).map((v) => toVod(site, v));
+} catch (e) { perSite[site.id] = 'ERR'; warn('search fail', site.id, e && e.message); return [];}
+}, 18000, 8);
+const list = [], seen = new Set();
+for (const b of buckets) {
+for (const v of (b || [])) {
+if (seen.has(v.vod_id)) continue;
+seen.add(v.vod_id);
+list.push(v);
+}
+}
+log('search', wd, 'page=' + page, 'list=' + list.length, JSON.stringify(perSite));
+const out = { page, pagecount: 999, limit: Math.max(1, list.length), total: list.length, list};
+if (list.length) cacheSet(ck, out);
+return out;
+},
+detail: async (req) => {
+if (req && req.server) srvRef = req.server;
+const ids = Array.isArray(req.body && req.body.id)? req.body.id: [req.body && req.body.id];
+const list = [];
+for (const id0 of ids) {
+const id = S(id0).trim();
+if (!id) continue;
+try {
+let site = null, rid = id, title = '', pic = '';
+if (id.startsWith('wucaishi:')) {
+const o = b64d(id.slice(9)) || {};
+site = SITE_BY_ID[o.s] || null;
+rid = S(o.r); title = S(o.t); pic = S(o.p);
+} else if (id.includes('@') && SITE_BY_ID[id.split('@')[0]]) {
+site = SITE_BY_ID[id.split('@')[0]];
+rid = id.split('@').slice(1).join('@');
+}
+let base = await detailPans(site, rid);
+if (!Object.keys(base.five).length && !Object.keys(base.other).length && site) {
+log('detail base empty, retry', site.id, rid.slice(0, 80));
+try { const again = await detailPans(site, rid); if (Object.keys(again.five).length || Object.keys(again.other).length) base = again; } catch (e) {}
+}
+log('detail base', site ? site.id : '-', 'five=' + Object.keys(base.five).join(','), 'other=' + Object.keys(base.other).join(','));
+if (base.title &&!title) title = base.title;
+if (base.pic &&!pic) pic = base.pic;
+const pans = { five: {}, other: {}};
+mergePans(pans, base);
+// 同名聚合补链 (本条已有的不重复; 标题太泛/为空跳过)
+if (title && title.length >= 2 &&!title.startsWith('http')) {
+try { mergePans(pans, await sameNamePans(title, site && site.id));}
+catch (e) { warn('same-name fail', title, e && e.message);}
+}
+if (!pic && site && site.type === 'gardenmix' && title) pic = await gardenPoster(title);
+const vod = await buildVod(req, id, title, pic, base.content || '', pans);
+list.push(vod);
+} catch (e) {
+warn('detail fail', id.slice(0, 60), e && e.message);
+list.push({ vod_id: id, vod_name: '获取失败', vod_remarks: S(e && e.message), vod_play_from: '提示', vod_play_url: '获取失败$' + TIP_ID});
+}
+}
+return { list};
+},
+play: async (req) => {
+if (req && req.server) srvRef = req.server;
+const body = (req && req.body) || {};
+const flag = S(body.flag), id = S(body.id);
+if (id === TIP_ID) return { parse: 0, playUrl: '', url: '', msg: '未找到可播网盘链接'};
+if (!id.startsWith('wcs1.')) {
+// 其它盘线路交中央 pr (照 gdrile/gyweb)
+try {
+if (typeof pr === 'function') return await pr(req);
+} catch (e) { warn('pr fail', flag, e && e.message);}
+return { parse: 0, playUrl: '', url: '', msg: '该线路播放失败，请换一条线路'};
+}
+const p = b64d(id.slice(5));
+if (!p ||!FIVE_BY_KIND[p.kind]) return { parse: 0, playUrl: '', url: '', msg: '播放参数失效，请重新打开详情'};
+const line = FIVE_BY_KIND[p.kind].line;
+const token = await getToken(req);
+if (!token) {
+log('play denied no-token line=' + line + ' flag=' + flag);
+await toast(req, VIP_MSG);
+return { parse: 0, playUrl: '', url: '', msg: VIP_MSG};
+}
+// 占位集 (详情时非 VIP/展开失败): 先 pan-list 取第一集再取链
+if (!p.fid) {
+const r = await vipPost(req, '/api/vip/pan-list', {
+kind: p.kind, shareUrl: p.shareUrl, passcode: p.passcode || undefined,
+}, 20000);
+if (r.status === 401 || r.status === 403) {
+log('play denied status=' + r.status + ' line=' + line);
+await toast(req, VIP_MSG);
+return { parse: 0, playUrl: '', url: '', msg: VIP_MSG};
+}
+const files = (r.json && r.json.ok && Array.isArray(r.json.files))
+? r.json.files.filter((x) => x && x.fid!= null &&!NON_VIDEO_EXT.test(S(x.name))): [];
+if (!files.length) return { parse: 0, playUrl: '', url: '', msg: '该分享暂无可播文件或已失效，请换一条线路'};
+files.sort((a, b) => epNum(a.name, 9999) - epNum(b.name, 9999));
+p.fid = S(files[0].fid); p.fidToken = files[0].fidToken || ''; p.extra = files[0].extra || null; p.name = files[0].name || p.name;
+}
+const out = await serverPanUrl(req, p);
+if (out.denied) {
+log('play denied status=' + out.status + ' line=' + line);
+await toast(req, VIP_MSG);
+return { parse: 0, playUrl: '', url: '', msg: VIP_MSG};
+}
+if (!out.url) {
+warn('play server fail line=' + line, out.fail || '');
+return { parse: 0, playUrl: '', url: '', msg: S(out.fail || '取链失败，请重试或换一条线路')};
+}
+let host = '';
+try { host = new URL(out.url).hostname;} catch (e) {}
+const header = Object.assign({ 'User-Agent': UA, 'Accept-Encoding': 'identity'}, out.header || {});
+let url = out.url;
+const isIso = /\.iso(?:[?#]|$)/i.test(S(out.name || p.name)) || /iso/i.test(S(out.formatType));
+const isHls = /\.(?:m3u8|m3u|mpd)(?:[?#]|$)/i.test(url);
+// 青木/赤火走本地多连接泵 (v247), 泵失败回退直链; m3u8/ISO 不泵
+if ((p.kind === 'uc' || p.kind === 'quark') &&!isHls &&!isIso) {
+try {
+const pump = globalThis.__YINGTAN247_TEST;
+if (pump && pump.pumpUrl) {
+url = await pump.pumpUrl(url, header);
+log('play pump ready line=' + line + ' host=' + host);
+} else log('play direct (no pump) line=' + line + ' host=' + host);
+} catch (e) { warn('pump unavailable, direct url', e && e.message); url = out.url;}
+} else {
+log('play direct line=' + line + ' host=' + host + (isHls? ' hls': '') + (isIso? ' iso': ''));
+}
+const result = { parse: 0, playUrl: '', url, header};
+if (out.formatType) result.formatType = out.formatType;
+if (isIso) result.format = 'video/x-iso';
+return result;
+},
+};
+
+const spider = {
+meta: { key: 'wucaishi', name: 'Cd 五彩石影视', type: 3},
+api: async function (fastify) {
+fastify.post('/init', async function () { return {};});
+fastify.post('/home', handlers.home);
+fastify.post('/homeVod', handlers.home);
+fastify.post('/category', handlers.category);
+fastify.post('/detail', handlers.detail);
+fastify.post('/search', handlers.search);
+fastify.post('/play', handlers.play);
+if (typeof fr === 'function') fastify.get('/proxy/:site/:what/:flag/:shareId/:fileId/:end', fr);
+},
+};
+const origBr = $Br;
+$Br = function () {
+let r;
+try { r = origBr.apply(null, arguments);} catch (e) { warn('register fail', e && e.message); throw e;}
+const add = function (list) {
+try {
+if (Array.isArray(list) &&!list.some((s) => s && s.meta && s.meta.key === 'wucaishi')) {
+let at = list.length;
+const gd = list.findIndex((s) => s && s.meta && s.meta.key === 'gdrile');
+if (gd >= 0) at = gd + 1;
+else {
+for (let i = list.length - 1; i >= 0; i--) {
+const n = (list[i] && list[i].meta && list[i].meta.name) || '';
+if (/^Cd(\s|$)/.test(n)) { at = i + 1; break;}
+}
+}
+list.splice(at, 0, spider);
+log('registered wucaishi at=' + at, 'n=' + list.length);
+}
+} catch (e) { warn('register push fail', e && e.message);}
+return list;
+};
+if (r && typeof r.then === 'function') return r.then(add);
+return add(r);
+};
+
+globalThis.__WUCAISHI261_TEST = {
+SEG, spider, handlers, SITES, CLASSES, extractPans, buildVod, cleanRemark, toVod,
+siteSearch, siteCategory, detailPans, sameNamePans, getToken, VIP_MSG,
+setToken: (t) => { tokenCache = S(t); tokenAt = Date.now();},
+};
+log('loaded', SEG, 'sites=' + SITES.length);
+})();
+// ===== end wucaishi-v261 =====
+
+// ===== gdrile-fix-v260 (appended segment, baseline v259+v260 wucaishi) =====
+// Cd GDrile热播 真机反馈修复 (Kimura 2026-12-20):
+// 1) 海报门控图: 海报地址在 GDrile 域名下要暗号 cookie, App 加载图片
+//    不带 cookie 返回 gate.jpg (2,849,023B) 大面积兜底。改走包内本地
+//    代理 /spider/gdrile/3/poster260?u=.. 服务端带暗号 cookie 取真图
+//    回给 App; 代理取到门控图/失败返回 404 空, 不拿门控图兜底。
+// 2) 未登录空白: 没填/没登录 GDrile 网站账号时主页/分类/搜索/详情
+//    全空白只提示登录, 登录成功才显示 (游客可看形态作废)。
+// 整段可删回滚。日志 [gdrile260]。
+;(() => {
+'use strict';
+if (globalThis.__GDRILE_FIX_V260) return;
+globalThis.__GDRILE_FIX_V260 = true;
+const SEG = 'gdrile-fix-v260';
+const crypto = require('node:crypto');
+function log(...a) { try { console.log('[gdrile260] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[gdrile260] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const BASE = 'https://pan.lubao88.dpdns.org';
+const GATE = 'wucaishi';
+const GATE_COOKIE = 'gdrile_gate=' + crypto.createHash('sha256').update('gdrile-gate:' + GATE).digest('hex');
+const GATE_SIZE = 2849023;
+const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+const TIP = '请先在铅笔里填写 GDrile 账号密码，登录后才能看';
+const tipVod = () => ({ vod_id: 'gdrile-login-tip', vod_name: TIP, vod_pic: '', vod_remarks: '未登录', vod_play_from: '提示', vod_play_url: TIP + '$gdrile-login-tip' });
+
+// 登录判定: 复用 gdrile-v259 的 getCore/ensureAuth (token 缓存+db)
+let authCache = { at: 0, ok: false };
+async function loggedIn(req) {
+try {
+const T = globalThis.__GDRILE259_TEST;
+if (!T || !T.getCore || !T.ensureAuth) { warn('gdrile259 hook missing'); return false; }
+if (Date.now() - authCache.at < 30000) return authCache.ok;
+const core = T.getCore(req || {});
+let ok = false;
+try { const auth = await T.ensureAuth(core, false); ok = !!(auth && auth.token); }
+catch (e) { log('login check fail', e && e.message); ok = false; }
+authCache = { at: Date.now(), ok };
+log('login check ok=' + ok);
+return ok;
+} catch (e) { warn('loggedIn fail', e && e.message); return false; }
+}
+function hostOf(req) {
+return (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '127.0.0.1:2333';
+}
+function rewritePic(req, pic) {
+pic = S(pic).trim();
+if (!pic) return '';
+if (pic.startsWith(BASE + '/') || pic.startsWith('/pan/') || pic.startsWith('/poster')) {
+const path = pic.startsWith(BASE) ? pic.slice(BASE.length) : pic;
+return 'http://' + hostOf(req) + '/spider/gdrile/3/poster260?u=' + encodeURIComponent(path);
+}
+return pic;
+}
+function rewriteList(req, list) {
+if (!Array.isArray(list)) return list;
+let n = 0;
+for (const v of list) {
+if (v && v.vod_pic) { const p = rewritePic(req, v.vod_pic); if (p !== v.vod_pic) n++; v.vod_pic = p; }
+}
+if (n) log('poster proxied n=' + n + '/' + list.length);
+return list;
+}
+async function handle(path, handler, req) {
+if (path === '/play') return handler(req);
+const ok = await loggedIn(req);
+if (!ok) {
+log('blank (not logged in)', path);
+if (path === '/home' || path === '/homeVod') return { class: [{ type_id: '全部', type_name: '全部' }], filters: {}, list: [tipVod()] };
+if (path === '/category') return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] };
+if (path === '/search') return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] };
+if (path === '/detail') return { list: [tipVod()] };
+return handler(req);
+}
+const r = await handler(req);
+try { if (r && Array.isArray(r.list)) rewriteList(req, r.list); } catch (e) { warn('poster rewrite fail', e && e.message); }
+return r;
+}
+async function posterHandler(req, reply) {
+try {
+let u = '';
+try { u = new URL(req.url || '', 'http://127.0.0.1').searchParams.get('u') || ''; } catch (e) {}
+if (req.query && req.query.u) u = S(req.query.u);
+if (!u.startsWith('/')) { reply.code(404).send(''); return; }
+const ctl = new AbortController();
+const timer = setTimeout(() => ctl.abort(), 15000);
+let res;
+try {
+res = await fetch(BASE + u, { headers: { 'User-Agent': UA, Cookie: GATE_COOKIE, Referer: BASE + '/' }, signal: ctl.signal });
+} finally { clearTimeout(timer); }
+const buf = Buffer.from(await res.arrayBuffer());
+if (res.status !== 200 || !buf.length || buf.length === GATE_SIZE) {
+warn('poster proxy reject', u, 'status=' + res.status, 'bytes=' + buf.length);
+reply.code(404).header('Cache-Control', 'no-store').send('');
+return;
+}
+log('poster proxy ok', u, 'bytes=' + buf.length);
+reply.code(200)
+.header('Content-Type', res.headers.get('content-type') || 'image/jpeg')
+.header('Cache-Control', 'public, max-age=86400')
+.send(buf);
+} catch (e) {
+warn('poster proxy fail', e && e.message);
+try { reply.code(404).send(''); } catch (e2) {}
+}
+}
+function wrapApi(origApi) {
+const api = async function (t) {
+const wrapped = new Proxy(t, {
+get: function (target, prop) {
+if (prop === 'post') {
+return function (path, handler) {
+if (typeof handler === 'function' && ['/home', '/homeVod', '/category', '/search', '/detail', '/play'].includes(path)) {
+return target.post(path, function (req) { return handle(path, handler, req); });
+}
+return target.post(path, handler);
+};
+}
+const v = target[prop];
+return typeof v === 'function' ? v.bind(target) : v;
+},
+});
+const r = await origApi(wrapped);
+try { t.get('/poster260', posterHandler); log('poster260 route mounted'); }
+catch (e) { warn('poster260 mount fail', e && e.message); }
+return r;
+};
+api.__gdrileFix260 = true;
+return api;
+}
+try {
+if (typeof $Br === 'function') {
+const origBr = $Br;
+$Br = function () {
+let r;
+try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+const apply = function (list) {
+try {
+if (Array.isArray(list)) {
+const g = list.find((s) => s && s.meta && s.meta.key === 'gdrile');
+if (g && typeof g.api === 'function' && !g.api.__gdrileFix260) { g.api = wrapApi(g.api); log('gdrile api wrapped fix260'); }
+else if (!g) warn('gdrile not in list');
+}
+} catch (e) { warn('wrap fail', e && e.message); }
+return list;
+};
+if (r && typeof r.then === 'function') return r.then(apply);
+return apply(r);
+};
+log('$Br wrapped gdrile fix260');
+} else warn('$Br not found');
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+globalThis.__GDRILE260_TEST = { SEG, loggedIn, rewritePic, posterHandler, resetAuth: () => { authCache = { at: 0, ok: false }; } };
+log('loaded', SEG);
+})();
+// ===== end gdrile-fix-v260 =====
+
+
+// ===== wucaishi-yingshi-v262 (appended segment, baseline v261) =====
+// Cd 五彩石影视加影探电影线, 线路名「影视」(Kimura 2026-12-20 定):
+// 详情同名匹配影探 CMS (fkcms.lyyytv.cn) 电影, 单集/电影明文线加
+// 影视/影视二 (最多2条); 剧集残缺线 (多集只有首集明文, 第2集起
+// lvdou+ 加密) 整条不加。播放走现有 VIP 服务器混世取链
+// POST /api/vip/yingtan-url (照 Da 混世4K v252, 包内无本地解析回退),
+// 未登录/非VIP toast 引导开通, 本地加速泵照混世 (v247)。
+// 五行线不变、只剩五行+影视, 海报角标去站名不变 (v261)。
+// 影探匹配与原详情并行 + 6 秒预算, 超时不拖死详情。整段可删回滚 v261。
+// 日志 [wucaishi262]。
+;(() => {
+'use strict';
+if (globalThis.__WUCAISHI_YINGSHI_V262) return;
+globalThis.__WUCAISHI_YINGSHI_V262 = true;
+const SEG = 'wucaishi-yingshi-v262';
+function log(...a) { try { console.log('[wucaishi262] ' + new Date().toISOString(),...a);} catch (e) {}}
+function warn(...a) { try { console.warn('[wucaishi262] ' + new Date().toISOString(),...a);} catch (e) {}}
+const S = (v) => (v == null? '': String(v));
+const API = 'https://account.lubao88.dpdns.org';
+const CMS_HOSTS = ['http://fkcms.lyyytv.cn', 'http://cms.lyyytv.cn'];
+const VIP_MSG = 'Cd 五彩石影视「影视」线为 VIP 功能，请在云备份页开通 VIP（5 元永久）后使用';
+const BUDGET_MS = 6000;
+const HOST_RE = /(?:^|\.)(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/i;
+const CLOUD_RE = /(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i;
+const CN_NUM = ['', '', '二', '三'];
+const T261 = () => globalThis.__WUCAISHI261_TEST || null;
+
+async function httpJson(url, opt) {
+opt = opt || {};
+const ctl = new AbortController();
+const timer = setTimeout(() => ctl.abort(), opt.timeout || 5000);
+try {
+const res = await fetch(url, {
+method: opt.method || 'GET',
+headers: Object.assign({ 'User-Agent': 'okhttp/4.12.0', 'Accept-Encoding': 'identity'}, opt.headers || {}),
+body: opt.body, signal: ctl.signal, redirect: 'follow',
+});
+const text = await res.text();
+let json = null;
+try { json = JSON.parse(text);} catch (e) {}
+return { status: res.status, json};
+} finally { clearTimeout(timer);}
+}
+async function cmsApi(path, params, timeout) {
+const q = new URLSearchParams(params || {}).toString();
+for (const host of CMS_HOSTS) {
+try {
+const r = await httpJson(host + '/api.php/app/' + path + '?' + q, { timeout: timeout || 4000});
+const d = r.json;
+if (r.status!== 200 ||!d || typeof d!== 'object') continue;
+if (d.code!= null && String(d.code)!== '1' && String(d.code)!== '200') continue;
+return d;
+} catch (e) { /* 换镜像 */}
+}
+return null;
+}
+const normTitle = (s) => S(s).replace(/[\[(（]*[\])）】]/g, '')
+.replace(/[\s\-_·:：,，.。!！?？'"“”‘’()（）《》<>|｜/\\]+/g, '').toLowerCase();
+function nameMatch(a, b) {
+const x = normTitle(a), y = normTitle(b);
+if (!x ||!y) return 0;
+if (x === y) return 2;
+if ((x.includes(y) || y.includes(x)) && Math.abs(x.length - y.length) <= 4) return 1;
+return 0;
+}
+function isPlain4k(url) {
+const u = S(url).trim();
+if (!/^https?:\/\//i.test(u)) return false; // lvdou+ 加密串丢掉
+let host = '';
+try { host = new URL(u).hostname.toLowerCase();} catch (e) { return false;}
+return HOST_RE.test(host) || CLOUD_RE.test(host);
+}
+// 单部影探详情 -> 影视线组 [{eps:[{name,url}]}], 最多2条; 残缺剧集线不加
+function groupsOf(item) {
+const sources = [];
+const players = item && item.vod_url_with_player;
+if (Array.isArray(players) && players.length) {
+for (const p of players) if (p && p.url) sources.push(S(p.url));
+} else if (item) {
+for (const g of S(item.vod_play_url).split('$$$')) if (g) sources.push(g);
+}
+const groups = [];
+const seenUrl = new Set();
+for (const group of sources) {
+const pairs = S(group).split('#').filter((p) => p.includes('$'));
+const eps = [];
+for (const pair of pairs) {
+const i = pair.indexOf('$');
+const epName = pair.slice(0, i).trim(), epUrl = pair.slice(i + 1).trim();
+if (epUrl && isPlain4k(epUrl) &&!seenUrl.has(epUrl)) {
+seenUrl.add(epUrl);
+eps.push({ name: epName.replace(/[$#]/g, ' ').trim() || '播放', url: epUrl});
+}
+}
+if (!eps.length) continue;
+if (eps.length < pairs.length) continue; // 残缺线 (多集只有部分明文, 其余 lvdou+ 加密) 整条不要
+groups.push({ eps});
+if (groups.length >= 2) break;
+}
+return groups;
+}
+const cache = new Map();
+async function yingtanGroups(title) {
+title = S(title).trim();
+if (!title || title.length < 2 || title.startsWith('http')) return [];
+const hit = cache.get(title);
+if (hit && Date.now() - hit.at < 600000) return hit.groups;
+const t0 = Date.now();
+let groups = [];
+try {
+const d = await cmsApi('search', { text: title, pg: '1'}, 4000);
+const list = (d && Array.isArray(d.list))? d.list: [];
+const cands = list
+.map((it) => ({ it, score: nameMatch(title, it && it.vod_name)}))
+.filter((c) => c.score > 0)
+.sort((a, b) => b.score - a.score)
+.slice(0, 3);
+for (const c of cands) {
+if (Date.now() - t0 > BUDGET_MS - 1500) break;
+const dd = await cmsApi('video_detail', { id: S(c.it.vod_id)}, 4000);
+const item = dd && dd.data;
+if (!item || typeof item!== 'object') continue;
+groups = groupsOf(item);
+if (groups.length) {
+log('yingtan match', title, '->', S(item.vod_name), 'groups=' + groups.length, 'ms=' + (Date.now() - t0));
+break;
+}
+}
+if (!groups.length) log('yingtan no movie line', title, 'cands=' + cands.length, 'ms=' + (Date.now() - t0));
+} catch (e) { warn('yingtan match fail', title, e && e.message); groups = [];}
+if (cache.size > 200) cache.clear();
+cache.set(title, { groups, at: Date.now()});
+return groups;
+}
+function withBudget(p, ms) {
+return Promise.race([p, new Promise((res) => setTimeout(() => res([]), ms))]);
+}
+const playIdOf = (url) => 'ys262.' + Buffer.from(S(url), 'utf8').toString('base64url');
+function titleOfId(id) {
+id = S(id).trim();
+if (id.startsWith('wucaishi:')) {
+try { return S((JSON.parse(Buffer.from(id.slice(9), 'base64url').toString('utf8')) || {}).t);} catch (e) { return '';}
+}
+return '';
+}
+async function toast(req, message) {
+try {
+const mtd = (typeof globalThis.messageToDart === 'function' ? globalThis.messageToDart : null) || (req && req.server && req.server.messageToDart);
+if (mtd) await mtd.call(req && req.server, { action: 'toast', opt: { message, duration: 5}});
+} catch (e) {}
+}
+async function getToken(req) {
+try {
+const t = T261();
+if (t && t.getToken) { const tok = await t.getToken(req); if (tok) return S(tok);}
+} catch (e) {}
+try {
+const t252 = globalThis.__YINGTAN252_TEST;
+if (t252 && t252.state && t252.state.token) return S(t252.state.token);
+} catch (e) {}
+return '';
+}
+
+function install() {
+const t = T261();
+if (!t ||!t.handlers || t.handlers.__yingshi262) { warn('wucaishi261 handlers not found, skip'); return false;}
+const origDetail = t.handlers.detail;
+const origPlay = t.handlers.play;
+t.handlers.detail = async (req) => {
+const ids = Array.isArray(req && req.body && req.body.id)? req.body.id: [req && req.body && req.body.id];
+const title0 = ids.length === 1? titleOfId(ids[0]): '';
+const ytP = title0? withBudget(yingtanGroups(title0), BUDGET_MS): null;
+const out = await origDetail(req);
+try {
+const list = (out && out.list) || [];
+for (const vod of list) {
+if (!vod || vod.vod_play_from === '提示') continue;
+const title = S(vod.vod_name) || title0;
+const groups = ytP && title === title0? await ytP: await withBudget(yingtanGroups(title), BUDGET_MS);
+if (!groups.length) continue;
+const froms = S(vod.vod_play_from).split('$$$').filter(Boolean);
+const urls = S(vod.vod_play_url).split('$$$');
+if (froms.some((f) => /^影视/.test(f))) continue;
+const ytFroms = groups.map((g, i) => '影视' + (CN_NUM[i + 1] || ''));
+const ytUrls = groups.map((g) => g.eps.map((e) => e.name + '$' + playIdOf(e.url)).join('#'));
+vod.vod_play_from = ytFroms.concat(froms).join('$$$');
+vod.vod_play_url = ytUrls.concat(urls).join('$$$');
+log('detail lines', title, vod.vod_play_from.split('$$$').join('/'));
+}
+} catch (e) { warn('detail yingshi fail', e && e.message);}
+return out;
+};
+t.handlers.play = async (req) => {
+const body = (req && req.body) || {};
+const flag = S(body.flag), id = S(body.id);
+if (!id.startsWith('ys262.')) return origPlay(req);
+let raw = '';
+try { raw = Buffer.from(id.slice(6), 'base64url').toString('utf8');} catch (e) {}
+if (!raw ||!isPlain4k(raw)) return { parse: 0, playUrl: '', url: '', msg: '播放参数失效，请重新打开详情'};
+const token = await getToken(req);
+if (!token) {
+log('play denied no-token flag=' + flag);
+await toast(req, VIP_MSG);
+return { parse: 0, playUrl: '', url: '', msg: VIP_MSG};
+}
+const t0 = Date.now();
+let r = null;
+try {
+r = await httpJson(API + '/api/vip/yingtan-url', {
+method: 'POST', timeout: 30000,
+headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+body: JSON.stringify({ id: raw, flag}),
+});
+} catch (e) { warn('play server unreachable', e && e.message);}
+const ms = Date.now() - t0;
+if (!r ||!r.json) return { parse: 0, playUrl: '', url: '', msg: '影视线服务器连接失败，请稍后重试'};
+if (r.status === 401 || r.status === 403) {
+log('play denied status=' + r.status + ' ms=' + ms);
+await toast(req, VIP_MSG);
+return { parse: 0, playUrl: '', url: '', msg: VIP_MSG};
+}
+if (r.status!== 200 ||!r.json.ok ||!r.json.url) {
+log('play server fail status=' + r.status + ' ms=' + ms);
+return { parse: 0, playUrl: '', url: '', msg: S(r.json.error || '影视线解析失败，请稍后重试或换线')};
+}
+let host = '';
+try { host = new URL(r.json.url).hostname;} catch (e) {}
+const header = Object.assign({ 'User-Agent': 'okhttp/4.12.0', 'Accept-Encoding': 'identity'}, r.json.header || {});
+let url = S(r.json.url);
+try {
+const pump = globalThis.__YINGTAN247_TEST;
+if (pump && pump.pumpUrl &&!/\.(?:m3u8|m3u|mpd)(?:[?#]|$)/i.test(url)) {
+url = await pump.pumpUrl(url, header);
+log('play pump ready flag=' + flag + ' host=' + host + ' ms=' + ms);
+} else log('play direct flag=' + flag + ' host=' + host + ' ms=' + ms);
+} catch (e) { warn('pump unavailable, direct url', e && e.message); url = S(r.json.url);}
+return { parse: 0, playUrl: '', url, header};
+};
+t.handlers.__yingshi262 = true;
+log('installed detail/play wrap');
+return true;
+}
+install();
+globalThis.__WUCAISHI262_TEST = { SEG, yingtanGroups, groupsOf, isPlain4k, nameMatch, playIdOf, VIP_MSG};
+log('loaded', SEG);
+})();
+// ===== end wucaishi-yingshi-v262 =====
+
