@@ -60889,3 +60889,498 @@ log('loaded', SEG);
   log('loaded remove-youku-v278 (youku site removed, baseline v275)');
 })();
 // ===== end remove-youku-v278 =====
+
+// ===== twixive-v280 (appended segment, baseline v278; replaces v279 segment) =====
+// Prx TwiXive: Kimura 2026-12-21 定把 twixive.net X 動画保存ランキング
+// 写进猫包, 封面用站点缩略图 (pbs.twimg.com thumbnail 原样, 不生成
+// 不另找), 默认关闭需手动开启 (照 Prx pikpak分享: 预置 /sites/list
+// enable:false, 控制台站源管理手动开启)。
+// 数据接口 (实测): GET /api/rankings/video?kind=day&days=1|3|7 /
+// kind=new / kind=trend, 热门用户 /api/rankings/user, offset 分页,
+// 必须带 Referer 不带 403。条目无标题无时长, 标题合成 @用户名·日期。
+// 播放 video.twimg.com mp4 直链一档画质, parse:0, 画质行档名用实际
+// 分辨率。封面/头像走包内代理 /spider/twixive/3/poster279 (照
+// gdrile-fix-v260 海报代理), 防国内直连 twimg 裂图。接口+播放走包内
+// 站点代理: 注册后补 __SINGBOX_TEST.captureRegistry+patchSpider 登记
+// (后加站源 singbox 段 capture 时还不在表里), 开关在 SingBox 站点
+// 代理页逐站开。无站内搜索, search 只做精确用户名直达用户视频。
+// 排序插 Prx 组最后 (site-order-v229 分级), 前排 pin 不动。
+// v280 修真机播放 403: video.twimg.com 防盗链, Referer 带 twixive.net
+// 必 403 (VM 实测两条视频), Referer x.com/无 Referer 206; v279 play
+// header 与 singbox forward 都误带 twixive Referer。封面 pbs.twimg.com
+// 任意 Referer 200 不受影响。整段可删回滚 v278。日志 [twixive280]。
+;(() => {
+  'use strict';
+  if (globalThis.__TWIXIVE_V280) return;
+  globalThis.__TWIXIVE_V280 = true;
+  const SEG = 'twixive-v280';
+  function log(...a) { try { console.log('[twixive280] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  function warn(...a) { try { console.warn('[twixive280] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  const S = (v) => (v == null ? '' : String(v));
+  const BASE = 'https://twixive.net';
+  const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+  const HEADERS = { 'User-Agent': UA, Referer: BASE + '/ranking/24h' };
+  const PAGE_SIZE = 50;
+  const CATS = [
+    { type_id: 'day1', type_name: '24小时' },
+    { type_id: 'day3', type_name: '3日' },
+    { type_id: 'day7', type_name: '7日' },
+    { type_id: 'trend', type_name: '趋势' },
+    { type_id: 'new', type_name: '新着' },
+    { type_id: 'users', type_name: '热门用户' },
+  ];
+  const safe = (s) => S(s).replace(/\$/g, ' ').replace(/#/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // ---------- 缓存 (接口 ttl:300, 本地 5 分钟) ----------
+  const cache = new Map();
+  async function cached(key, ttlMs, fn) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.val;
+    const val = await fn();
+    cache.set(key, { at: Date.now(), val });
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    return val;
+  }
+  const videoMap = new Map(); // id -> {video, metrics, rank}
+  function remember(video, metrics, rank) {
+    if (video && video.id) {
+      const old = videoMap.get(S(video.id));
+      videoMap.set(S(video.id), {
+        video,
+        metrics: (metrics && metrics.downloads) ? metrics : ((old && old.metrics) || metrics || {}),
+        rank: (old && old.rank) || rank || 0,
+      });
+      if (videoMap.size > 2000) videoMap.delete(videoMap.keys().next().value);
+    }
+  }
+
+  async function httpText(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(url, { headers: HEADERS, signal: ctrl.signal, redirect: 'follow' });
+      return { status: res.status, txt: await res.text() };
+    } finally { clearTimeout(timer); }
+  }
+  async function apiJson(path) {
+    return cached('api:' + path, 300000, async () => {
+      const r = await httpText(BASE + path);
+      if (r.status !== 200) throw new Error('twixive api ' + r.status + ' ' + path.split('?')[0]);
+      return JSON.parse(r.txt);
+    });
+  }
+
+  // ---------- 封面代理 (照 gdrile-fix-v260 poster260) ----------
+  function hostOf(req) {
+    return (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '127.0.0.1:36987';
+  }
+  function picProxy(req, pic) {
+    pic = S(pic).trim();
+    if (!pic) return '';
+    try {
+      const u = new URL(pic);
+      if (u.hostname !== 'pbs.twimg.com') return pic;
+    } catch (e) { return pic; }
+    return 'http://' + hostOf(req) + '/spider/twixive/3/poster279?u=' + encodeURIComponent(pic);
+  }
+  async function posterHandler(req, reply) {
+    try {
+      let u = '';
+      try { u = new URL(req.url || '', 'http://127.0.0.1').searchParams.get('u') || ''; } catch (e) {}
+      if (req.query && req.query.u) u = S(req.query.u);
+      let host = '';
+      try { host = new URL(u).hostname; } catch (e) {}
+      if (host !== 'pbs.twimg.com') { reply.code(404).send(''); return; }
+      const doFetch = async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        try { return await fetch(u, { headers: HEADERS, signal: ctrl.signal }); }
+        finally { clearTimeout(timer); }
+      };
+      // 图片请求不经站源 handler, 手动进站点代理上下文 (开关开才走代理)
+      const SB = globalThis.__SINGBOX_TEST;
+      const res = (SB && SB.siteCtx) ? await SB.siteCtx.run({ key: 'twixive' }, doFetch) : await doFetch();
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (res.status !== 200 || !buf.length) {
+        warn('poster proxy reject status=' + res.status, 'bytes=' + buf.length);
+        reply.code(404).header('Cache-Control', 'no-store').send('');
+        return;
+      }
+      log('poster proxy ok bytes=' + buf.length);
+      reply.code(200)
+        .header('Content-Type', res.headers.get('content-type') || 'image/jpeg')
+        .header('Cache-Control', 'public, max-age=86400')
+        .send(buf);
+    } catch (e) {
+      warn('poster proxy fail', e && e.message);
+      try { reply.code(404).send(''); } catch (e2) {}
+    }
+  }
+
+  // ---------- 卡片 ----------
+  function resOf(video) {
+    const w = Number(video && video.width) || 0, h = Number(video && video.height) || 0;
+    if (w && h) return w + '×' + h;
+    const m = S(video && video.url).match(/\/(\d{3,4})x(\d{3,4})\//);
+    return m ? m[1] + '×' + m[2] : '';
+  }
+  function dateLabel(video) {
+    const d = S(video && video.createdAt);
+    return d.length >= 16 ? d.slice(5, 16) : d;
+  }
+  function titleOf(video) {
+    const un = video && video.author && video.author.username;
+    return safe((un ? '@' + un : 'TwiXive') + ' · ' + dateLabel(video));
+  }
+  function videoCard(req, video, metrics, rank) {
+    if (!video || !video.id) return null;
+    remember(video, metrics, rank);
+    const remarks = [
+      rank ? '#' + rank : '',
+      metrics && metrics.downloads ? '下载' + metrics.downloads : '',
+      resOf(video),
+    ].filter(Boolean).join(' · ');
+    return {
+      vod_id: 'v:' + video.id,
+      vod_name: titleOf(video),
+      vod_pic: picProxy(req, video.thumbnail),
+      vod_remarks: remarks,
+      vod_year: S(video.createdAt).slice(0, 4),
+    };
+  }
+  function userCard(req, user, metrics, rank) {
+    if (!user || !user.username) return null;
+    const remarks = [
+      rank ? '#' + rank : '',
+      user.followersCount ? '粉丝' + user.followersCount : '',
+      user.videoCount ? '视频' + user.videoCount : '',
+      metrics && metrics.downloads ? '下载' + metrics.downloads : '',
+    ].filter(Boolean).join(' · ');
+    return {
+      vod_id: 'u:' + user.username,
+      vod_name: safe('@' + user.username + (user.name ? ' ' + user.name : '')),
+      vod_pic: picProxy(req, user.avatar),
+      vod_remarks: remarks,
+      vod_year: S(user.createdAt).slice(0, 4),
+    };
+  }
+
+  async function rankingPage(catId, page) {
+    const offset = (page - 1) * PAGE_SIZE;
+    if (catId === 'users') {
+      const j = await apiJson('/api/rankings/user?limit=' + PAGE_SIZE + '&offset=' + offset);
+      return { items: j.items || [], kind: 'user' };
+    }
+    const q = catId === 'day1' ? 'kind=day&days=1'
+      : catId === 'day3' ? 'kind=day&days=3'
+      : catId === 'day7' ? 'kind=day&days=7'
+      : catId === 'trend' ? 'kind=trend'
+      : 'kind=new';
+    const j = await apiJson('/api/rankings/video?' + q + '&limit=' + PAGE_SIZE + '&offset=' + offset);
+    return { items: j.items || [], kind: 'video' };
+  }
+  function pageResult(req, catId, page, data) {
+    const offset = (page - 1) * PAGE_SIZE;
+    const list = data.items.map((it, i) => data.kind === 'user'
+      ? userCard(req, it.user, it.metrics, offset + i + 1)
+      : videoCard(req, it.video, it.metrics, offset + i + 1)).filter(Boolean);
+    log('category', catId, 'page=' + page, 'list=' + list.length);
+    return {
+      page,
+      pagecount: list.length >= PAGE_SIZE ? page + 1 : page,
+      limit: PAGE_SIZE,
+      total: offset + list.length + (list.length >= PAGE_SIZE ? PAGE_SIZE : 0),
+      list,
+    };
+  }
+
+  // ---------- 用户页 SSR 解析 ----------
+  function extractJson(html, key) {
+    const t = html.replace(/\\"/g, '"');
+    const i = t.indexOf('"' + key + '":');
+    if (i < 0) return null;
+    let s = i + key.length + 3;
+    while (s < t.length && t[s] !== '[' && t[s] !== '{') s++;
+    if (s >= t.length) return null;
+    const open = t[s], close = open === '[' ? ']' : '}';
+    let depth = 0, instr = false, esc = false;
+    for (let k = s; k < t.length; k++) {
+      const c = t[k];
+      if (instr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') instr = false;
+      } else if (c === '"') instr = true;
+      else if (c === open) depth++;
+      else if (c === close) { depth--; if (depth === 0) { try { return JSON.parse(t.slice(s, k + 1)); } catch (e) { return null; } } }
+    }
+    return null;
+  }
+  async function fetchUser(username) {
+    return cached('user:' + username.toLowerCase(), 300000, async () => {
+      const r = await httpText(BASE + '/user/' + encodeURIComponent(username));
+      if (r.status === 404) return null;
+      if (r.status !== 200) throw new Error('twixive user ' + r.status);
+      const user = extractJson(r.txt, 'user');
+      const videos = extractJson(r.txt, 'videos') || [];
+      const pageInfo = extractJson(r.txt, 'pageInfo') || {};
+      if (!user && !videos.length) return null;
+      const author = user ? { username: user.username || username, name: user.name || '', avatar: user.avatar || '', followersCount: user.followersCount || 0 } : { username };
+      for (const v of videos) { v.author = author; remember(v, {}, 0); }
+      log('user', username, 'videos=' + videos.length, 'total=' + (pageInfo.totalCount || videos.length), 'hasNext=' + !!pageInfo.hasNextPage);
+      return { user: user || author, videos, pageInfo };
+    });
+  }
+  async function fetchVideoPage(id) {
+    const r = await httpText(BASE + '/video/' + encodeURIComponent(id));
+    if (r.status !== 200) return null;
+    const src = (r.txt.match(/<video[^>]+src="([^"]+)"/) || [])[1];
+    const poster = (r.txt.match(/poster="([^"]+)"/) || [])[1];
+    if (!src) return null;
+    const video = { id, url: src.replace(/&amp;/g, '&'), thumbnail: poster || '', createdAt: '', author: null };
+    remember(video, {}, 0);
+    log('video page fallback id=' + id, 'res=' + resOf(video));
+    return video;
+  }
+
+  const handlers = {
+    home: async (req) => {
+      const data = await rankingPage('day1', 1);
+      const r = pageResult(req, 'day1', 1, data);
+      log('home classes=' + CATS.length, 'list=' + r.list.length);
+      return { class: CATS, filters: {}, list: r.list };
+    },
+    category: async (req) => {
+      const body = (req && req.body) || {};
+      const catId = S(body.id || body.tid || 'day1') || 'day1';
+      const page = Math.max(1, parseInt(body.page, 10) || 1);
+      const data = await rankingPage(CATS.some((c) => c.type_id === catId) ? catId : 'day1', page);
+      return pageResult(req, catId, page, data);
+    },
+    detail: async (req) => {
+      const ids = Array.isArray(req.body && req.body.id) ? req.body.id : [req.body && req.body.id];
+      const list = [];
+      for (const id0 of ids) {
+        const id = S(id0).trim();
+        if (!id) continue;
+        try {
+          if (id.startsWith('u:')) {
+            const username = id.slice(2);
+            const data = await fetchUser(username);
+            if (!data) { list.push({ vod_id: id, vod_name: '@' + username, vod_remarks: '用户不存在', vod_play_from: '提示', vod_play_url: '用户不存在$twixive-tip' }); continue; }
+            const eps = data.videos.map((v, i) => safe(dateLabel(v) || ('视频' + (i + 1))) + '$v:' + v.id);
+            list.push({
+              vod_id: id,
+              vod_name: safe('@' + username + (data.user.name ? ' ' + data.user.name : '')),
+              vod_pic: picProxy(req, data.user.avatar),
+              type_name: '热门用户',
+              vod_year: S(data.user.createdAt).slice(0, 4),
+              vod_remarks: [data.user.followersCount ? '粉丝' + data.user.followersCount : '', '视频' + (data.pageInfo.totalCount || data.videos.length)].filter(Boolean).join(' · '),
+              vod_content: '原帖在 x.com/' + username,
+              vod_play_from: 'TwiXive',
+              vod_play_url: eps.join('#') || '暂无视频$twixive-tip',
+            });
+            log('detail user', username, 'eps=' + eps.length);
+          } else {
+            const vid = id.startsWith('v:') ? id.slice(2) : id;
+            let hit = videoMap.get(vid);
+            if (!hit) { const v = await fetchVideoPage(vid); hit = v ? videoMap.get(vid) : null; }
+            if (!hit) { list.push({ vod_id: id, vod_name: '获取失败', vod_remarks: '视频不存在或已删除', vod_play_from: '提示', vod_play_url: '获取失败$twixive-tip' }); continue; }
+            const video = hit.video;
+            list.push({
+              vod_id: 'v:' + vid,
+              vod_name: titleOf(video),
+              vod_pic: picProxy(req, video.thumbnail),
+              type_name: 'TwiXive',
+              vod_year: S(video.createdAt).slice(0, 4),
+              vod_remarks: [hit.rank ? '#' + hit.rank : '', hit.metrics.downloads ? '下载' + hit.metrics.downloads : '', resOf(video)].filter(Boolean).join(' · '),
+              vod_content: video.author && video.postId ? '原帖 x.com/' + video.author.username + '/status/' + video.postId : '',
+              vod_play_from: 'TwiXive',
+              vod_play_url: safe(dateLabel(video) || '播放') + '$v:' + vid,
+            });
+            log('detail video id=' + vid, 'rank=' + (hit.rank || '-'));
+          }
+        } catch (e) {
+          warn('detail fail', id, e && e.message);
+          list.push({ vod_id: id, vod_name: '获取失败', vod_remarks: S(e && e.message), vod_play_from: '提示', vod_play_url: '获取失败$twixive-tip' });
+        }
+      }
+      return { list };
+    },
+    search: async (req) => {
+      const wd = S(req.body && req.body.wd).trim().replace(/^@/, '');
+      const page = Math.max(1, parseInt(req.body && req.body.page, 10) || 1);
+      const empty = { page, pagecount: page, limit: 0, total: 0, list: [] };
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(wd)) { log('search not username, empty'); return empty; }
+      try {
+        const data = await fetchUser(wd);
+        if (!data) { log('search user not found', wd); return empty; }
+        const list = data.videos.map((v) => videoCard(req, v, {}, 0)).filter(Boolean);
+        if (!list.length && data.user) list.push(userCard(req, data.user, {}, 0));
+        log('search user', wd, 'list=' + list.length);
+        return { page: 1, pagecount: 1, limit: list.length, total: list.length, list };
+      } catch (e) {
+        warn('search fail', wd, e && e.message);
+        return empty;
+      }
+    },
+    play: async (req) => {
+      const body = (req && req.body) || {};
+      const id = S(body.id).trim();
+      if (!id || id === 'twixive-tip') return { parse: 0, playUrl: '', url: '', msg: 'TwiXive 详情获取失败' };
+      const vid = id.startsWith('v:') ? id.slice(2) : id;
+      let hit = videoMap.get(vid);
+      if (!hit) { const v = await fetchVideoPage(vid); hit = v ? videoMap.get(vid) : null; }
+      if (!hit || !hit.video.url) {
+        warn('play fail id=' + vid);
+        return { parse: 0, playUrl: '', url: '', msg: 'TwiXive 取链失败，视频可能已删除' };
+      }
+      let url = hit.video.url;
+      const label = resOf(hit.video) || '原画';
+      // 画质行一档; 站点代理开关开时手动转发 (singbox play wrap 只认字符串 url)
+      try {
+        const SB = globalThis.__SINGBOX_TEST;
+        const on = SB && SB.settings && SB.settings().sites && SB.settings().sites.twixive;
+        if (on && typeof SB.forwardUrlFor === 'function') {
+          url = SB.forwardUrlFor(url, { 'User-Agent': UA, Referer: 'https://x.com/' });
+          log('play via singbox forward id=' + vid);
+        }
+      } catch (e) { warn('play forward fail', e && e.message); }
+      log('play id=' + vid, 'label=' + label);
+      return { parse: 0, playUrl: '', url: [label, url], header: { 'User-Agent': UA, Referer: 'https://x.com/' } };
+    },
+  };
+
+  const spider = {
+    meta: { key: 'twixive', name: 'Prx TwiXive', type: 3 },
+    api: async function (fastify) {
+      fastify.post('/init', async function () { return {}; });
+      fastify.post('/home', handlers.home);
+      fastify.post('/homeVod', handlers.home);
+      fastify.post('/category', handlers.category);
+      fastify.post('/detail', handlers.detail);
+      fastify.post('/search', handlers.search);
+      fastify.post('/play', handlers.play);
+      fastify.get('/poster279', posterHandler);
+    },
+  };
+
+  // ---------- 默认关闭: 预置 /sites/list enable:false (照 pikpak) ----------
+  let seeded = false;
+  async function seedOnce(db) {
+    const o = await db.getObjectDefault('/sites', {});
+    const list = o && Array.isArray(o.list) ? o.list.slice() : [];
+    let changed = false;
+    // 新装空表时与 pikpak seed 抢写会互相冲掉条目: 一次写齐两个默认隐藏
+    if (!list.some((s) => s && s.key === 'nodejs_pikpakshare')) {
+      list.push({ key: 'nodejs_pikpakshare', name: 'Prx pikpak分享', type: 3, enable: false });
+      changed = true;
+    }
+    if (!list.some((s) => s && s.key === 'nodejs_twixive')) {
+      const entry = { key: 'nodejs_twixive', name: 'Prx TwiXive', type: 3, enable: false };
+      let at = -1;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const e = list[i];
+        if (e && (e.key === 'nodejs_pikpakshare' || /^Prx(\s|$)/.test(S(e.name)))) { at = i + 1; break; }
+      }
+      if (at < 0) list.push(entry); else list.splice(at, 0, entry);
+      changed = true;
+    }
+    if (!changed) return 'present';
+    await db.push('/sites/list', list);
+    log('sites seed: twixive default disabled, list n=' + list.length);
+    return 'seeded';
+  }
+  async function seedSites(db) {
+    if (!db) { log('sites seed: no db in ctx'); return 'skip'; }
+    if (seeded) return 'skip';
+    seeded = true;
+    try {
+      const r = await seedOnce(db);
+      // 抢写复查 (照 prx 段定时 fixDb): 条目被冲掉就合并补回
+      for (const ms of [3000, 8000]) {
+        const t = setTimeout(() => { seedOnce(db).then((x) => { if (x === 'seeded') log('sites seed recheck restored'); }).catch(() => {}); }, ms);
+        if (t.unref) t.unref();
+      }
+      return r;
+    } catch (e) { warn('sites seed fail', e && e.message); seeded = false; return 'fail'; }
+  }
+
+  const origBr = $Br;
+  $Br = function () {
+    const ctx = arguments[0] || {};
+    const db = ctx.db || (ctx.server && ctx.server.db) || null;
+    let r;
+    try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+    // seed 必须在 config 读 /sites/list 前落盘, 串进 $Br 链 await
+    const seedP = db ? seedSites(db).catch((e) => { warn('seed chain fail', e && e.message); }) : Promise.resolve();
+    const add = function (list) {
+      try {
+        if (Array.isArray(list) && !list.some((s) => s && s.meta && s.meta.key === 'twixive')) {
+          let at = list.length;
+          for (let i = list.length - 1; i >= 0; i--) {
+            const n = (list[i] && list[i].meta && list[i].meta.name) || '';
+            if (/^Prx(\s|$)/.test(n)) { at = i + 1; break; }
+          }
+          list.splice(at, 0, spider);
+          log('registered twixive at=' + at, 'n=' + list.length);
+          // 补登记站点代理: capture 注册表 + patch handler (接口/播放走代理开关)
+          try {
+            const SB = globalThis.__SINGBOX_TEST;
+            if (SB) {
+              if (SB.captureRegistry) SB.captureRegistry(list);
+              if (SB.patchSpider) SB.patchSpider(spider);
+              log('singbox registry captured + spider patched');
+            } else warn('singbox hook missing, site proxy not registered');
+          } catch (e) { warn('singbox register fail', e && e.message); }
+        }
+      } catch (e) { warn('register push fail', e && e.message); }
+      return list;
+    };
+    if (r && typeof r.then === 'function') return Promise.all([r, seedP]).then(([list]) => add(list));
+    return seedP.then(() => add(r));
+  };
+
+  globalThis.__TWIXIVE280_TEST = { SEG, spider, handlers, CATS, seedSites, picProxy, posterHandler, resOf, extractJson };
+  log('loaded', SEG);
+})();
+// ===== end twixive-v280 =====
+
+
+// ===== account-backup-fix-v281 (appended segment, baseline v280) =====
+// 云备份上传修复: v256/v257 patch 在 v280 运行时 count=0 被跳过——后续构建的全局替换
+// 把段内 oldComp 字面量的 /*vipGuest244 yingtan252*/ 改成了 vipSync265, 而 v256 段执行时
+// 实际组件还是 yingtan252 标记(vip265 段在后面才改), 精确匹配失败, 旧直写 backup/chunk
+// 上传被服务端 409 拦。本段追加在最后(vip265 已改完标记), 用当前实际组件文本匹配,
+// 替换为 v257 单份递增合并+清除重备组件。整段可删回滚 v280。日志 [account281]。
+(function () {
+  if (globalThis.__ACCOUNT_V281) return;
+  globalThis.__ACCOUNT_V281 = true;
+  const log = function () { try { console.log.apply(console, ['[account281]'].concat(Array.prototype.map.call(arguments, String))); } catch (e) {} };
+  const warn = function () { try { console.log.apply(console, ['[account281][warn]'].concat(Array.prototype.map.call(arguments, String))); } catch (e) {} };
+  try {
+    let wb = globalThis.websiteBundle;
+    if (typeof wb !== 'string') { warn('websiteBundle not string, patch skipped'); return; }
+    if (wb.indexOf('DshBkMergeBackups') >= 0) { log('already patched'); return; }
+    const oldComp = "function DshAccountBackup(props) {\n  const React = n.default, h = React.createElement;\n  const API = 'https://account.lubao88.dpdns.org';\n  const [form] = s.Form.useForm();\n  const [pwdForm] = s.Form.useForm();\n  const [showPwd, setShowPwd] = n.useState(false);\n  const [user, setUser] = n.useState(null);\n  const [busy, setBusy] = n.useState('');\n  const [err, setErr] = n.useState('');\n  const [order, setOrder] = n.useState(null);\n  const [pay, setPay] = n.useState(null);\n  const [meta, setMeta] = n.useState(null);\n  const [pending, setPending] = n.useState([]);\n  const [code, setCode] = n.useState('');\n  const token = () => { try { return localStorage.getItem('caidou-account-token') || ''; } catch (e) { return ''; } };\n  const syncVipGuest244 = (t) => { try { fetch('/website/guangyapan/vip252-sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: t || '' }) }).catch(() => {}); } catch (e) {} }; /*vipGuest244 vipSync265*/\n  const setToken = (t) => { try { t ? localStorage.setItem('caidou-account-token', t) : localStorage.removeItem('caidou-account-token'); } catch (e) {} syncVipGuest244(t); };\n  async function api(path, opts) {\n    const o = opts || {};\n    const r = await fetch(API + path, { method: o.method || 'GET', headers: Object.assign({ 'content-type': 'application/json' }, token() ? { authorization: 'Bearer ' + token() } : {}), body: o.body ? JSON.stringify(o.body) : undefined });\n    const j = await r.json().catch(() => ({}));\n    if (!r.ok || j.ok === false) throw new Error(j.error || ('请求失败 ' + r.status));\n    return j;\n  }\n  async function pullMeta() {\n    try {\n      const j = await api('/api/sync/pull?namespace=caimao-cat&since=0');\n      const m = (j.items || []).find((x) => x.key === 'backup/meta' && !x.deleted);\n      setMeta(m ? JSON.parse(m.value) : null);\n    } catch (e) { setMeta(null); }\n  }\n  async function loadPending() {\n    try { const j = await api('/api/admin/orders?status=pending'); setPending(j.orders || []); } catch (e) { setPending([]); }\n  }\n  async function refreshMe() {\n    if (!token()) { setUser(null); return null; }\n    const j = await api('/api/me');\n    setUser(j.user); syncVipGuest244(token());\n    if (j.user && (j.user.vip || j.user.role === 'admin')) pullMeta();\n    if (j.user && j.user.role === 'admin') loadPending();\n    return j.user;\n  }\n  n.useEffect(() => { refreshMe().catch(() => { setToken(''); setUser(null); }); }, []);\n  async function run(label, fn) {\n    setBusy(label); setErr('');\n    try { return await fn(); } catch (e) { setErr(e.message || '操作失败，请稍后重试'); return null; } finally { setBusy(''); }\n  }\n  const doAuth = (mode) => run(mode, async () => {\n    const v = await form.validateFields();\n    const j = await api(mode === 'register' ? '/api/register' : '/api/login', { method: 'POST', body: { username: v.username.trim(), password: v.password } });\n    setToken(j.token); setUser(j.user);\n    s.message.success(mode === 'register' ? '注册成功' : '登录成功');\n    await refreshMe();\n  });\n  const doOrder = (type) => run('order', async () => {\n    const j = await api('/api/order/create', { method: 'POST', body: {} });\n    if (j.vip) { await refreshMe(); return; }\n    setOrder(j.order); setPay(j.pay || null);\n    const url = j.pay && j.pay.payUrls && j.pay.payUrls[type || 'alipay'];\n    if (url) { try { window.open(url, '_blank'); } catch (e) { location.href = url; } }\n  });\n  const checkPaid = () => run('check', async () => {\n    if (order) { try { const j = await api('/api/order/status?id=' + order.id); if (j.vip) { setOrder(null); setPay(null); await refreshMe(); s.message.success('已开通永久 VIP'); return; } } catch (e) {} }\n    const u = await refreshMe();\n    if (u && (u.vip || u.role === 'admin')) { setOrder(null); setPay(null); s.message.success('已开通永久 VIP'); }\n    else s.message.info(pay && pay.auto ? '还未到账，支付成功后自动开通，请稍等' : '还未开通，付款后等待管理员确认再刷新');\n  });\n  n.useEffect(() => {\n    if (!order || !pay || !pay.auto) return;\n    const timer = setInterval(async () => {\n      try { const j = await api('/api/order/status?id=' + order.id);\n        if (j.vip) { clearInterval(timer); setOrder(null); setPay(null); await refreshMe(); s.message.success('支付成功，已自动开通永久 VIP'); } } catch (e) {}\n    }, 3000);\n    return () => clearInterval(timer);\n  }, [order && order.id]);\n  const doRedeem = () => run('redeem', async () => {\n    await api('/api/order/redeem', { method: 'POST', body: { code: code.trim() } });\n    setCode(''); await refreshMe(); s.message.success('已开通永久 VIP');\n  });\n  const b64 = (buf) => { let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(bin); };\n  const unb64 = (str) => { const bin = atob(str); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };\n  const doUpload = () => s.Modal.confirm({\n    title: '上传并覆盖云端备份？',\n    content: '将配置、记录、本地 JS、外部猫源及内置弹幕数据打包上传到你的账号。期间暂停内置弹幕操作，并停止外部猫源；播放需要重新进入。',\n    okText: '上传', cancelText: '取消',\n    onOk: () => run('upload', async () => {\n      const r = await fetch('/website/backup');\n      if (!r.ok) throw new Error('生成备份失败 ' + r.status);\n      const buf = await r.arrayBuffer();\n      if (buf.byteLength > 32 * 1024 * 1024) throw new Error('备份超过 32 MiB，账号云备份暂不支持');\n      const CH = 192 * 1024, chunks = Math.ceil(buf.byteLength / CH), now = Date.now();\n      const items = [];\n      for (let i = 0; i < chunks; i++) items.push({ key: 'backup/chunk/' + i, value: b64(buf.slice(i * CH, (i + 1) * CH)), updatedAt: now + i });\n      const m = { chunks, size: buf.byteLength, at: new Date(now).toISOString(), username: user.username };\n      items.push({ key: 'backup/meta', value: JSON.stringify(m), updatedAt: now + chunks + 1 });\n      for (let i = 0; i < items.length; i += 40) await api('/api/sync/push', { method: 'POST', body: { namespace: 'caimao-cat', items: items.slice(i, i + 40) } });\n      setMeta(m); s.message.success('云备份上传成功');\n    }),\n  });\n  const doRestore = () => s.Modal.confirm({\n    title: '恢复云端备份？',\n    content: '将覆盖备份中的配置、同名源文件及内置弹幕数据。期间暂停内置弹幕操作，并停止外部猫源；完成后请重启服务，正在播放的内容需要重新进入。',\n    okText: '恢复', cancelText: '取消',\n    onOk: () => run('restore', async () => {\n      const j = await api('/api/sync/pull?namespace=caimao-cat&since=0');\n      const map = {};\n      (j.items || []).forEach((x) => { if (!x.deleted) map[x.key] = x.value; });\n      if (!map['backup/meta']) throw new Error('账号里还没有云备份');\n      const m = JSON.parse(map['backup/meta']);\n      const parts = [];\n      for (let i = 0; i < m.chunks; i++) { if (!map['backup/chunk/' + i]) throw new Error('云备份不完整，缺第 ' + (i + 1) + ' 片'); parts.push(unb64(map['backup/chunk/' + i])); }\n      const total = parts.reduce((a, p) => a + p.length, 0);\n      if (m.size && total !== m.size) throw new Error('云备份大小校验失败');\n      const all = new Uint8Array(total); let off = 0;\n      parts.forEach((p) => { all.set(p, off); off += p.length; });\n      const r = await fetch('/website/backup', { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: all });\n      const jj = await r.json().catch(() => ({}));\n      if (!r.ok || jj.code !== 0) throw new Error(jj.message || ('恢复失败 ' + r.status));\n      s.message.success('云备份恢复成功，请重启服务以完整生效', 8);\n    }),\n  });\n  const activate = (o) => run('activate', async () => {\n    await api('/api/admin/activate', { method: 'POST', body: { orderId: o.id } });\n    s.message.success('已开通 ' + o.username);\n    await loadPending();\n  });\n  const doChangePwd = async () => {\n    let v;\n    try { v = await pwdForm.validateFields(); } catch (e) { return; }\n    if (v.newPassword !== v.confirmPassword) { s.message.error('两次输入的新密码不一致'); return; }\n    if (v.newPassword === v.oldPassword) { s.message.error('新密码不能和原密码相同'); return; }\n    setBusy('changepw');\n    try {\n      await api('/api/change-password', { method: 'POST', body: { oldPassword: v.oldPassword, newPassword: v.newPassword } });\n      setShowPwd(false); pwdForm.resetFields();\n      s.message.success('密码修改成功，下次登录请用新密码');\n    } catch (e) { s.message.error(e.message || '修改失败，请稍后重试'); }\n    finally { setBusy(''); }\n  };\n  const logout = () => { setToken(''); setUser(null); setOrder(null); setMeta(null); setPending([]); };\n  const isVip = user && (user.vip || user.role === 'admin');\n  const wrap = (children) => h('div', { className: 'backup-sync', 'aria-busy': !!busy },\n    err && h(s.Alert, { type: 'error', showIcon: true, message: err, role: 'alert', style: { marginBottom: 16 } }), children);\n  if (!user) return wrap(h(s.Form, { form, layout: 'vertical' },\n    h(s.Alert, { type: 'info', showIcon: true, message: '注册登录后，云备份存进你的账号，换设备登录即可恢复。注册免费，云备份需开通 VIP（5 元永久）。', style: { marginBottom: 20 } }),\n    h(s.Form.Item, { name: 'username', label: '用户名', rules: [{ required: true, message: '请输入用户名' }] }, h(s.Input, { autoComplete: 'username', placeholder: '2-32 位字母/数字/下划线/中文' })),\n    h(s.Form.Item, { name: 'password', label: '密码', rules: [{ required: true, message: '请输入密码' }, { min: 6, message: '密码至少 6 位' }] }, h(s.Input.Password, { autoComplete: 'current-password', placeholder: '至少 6 位' })),\n    h('div', { className: 'backup-sync-actions' },\n      h(s.Button, { type: 'primary', loading: busy === 'login', onClick: () => doAuth('login') }, '登录'),\n      h(s.Button, { loading: busy === 'register', onClick: () => doAuth('register') }, '注册'))));\n  return wrap(h(React.Fragment, null,\n    h(s.Alert, { type: isVip ? 'success' : 'info', showIcon: true, style: { marginBottom: 20 },\n      message: user.username + (user.role === 'admin' ? '（管理员 · 永久 VIP）' : isVip ? '（永久 VIP）' : '（未开通 VIP）') }),\n    !isVip && h(React.Fragment, null,\n      h('p', null, '开通云备份：支付 5 元（永久），支付成功后自动开通，无需卡密、无需等待管理员。'),\n      h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },\n        h(s.Button, { type: 'primary', loading: busy === 'order', onClick: () => doOrder('alipay'), style: { whiteSpace: 'normal', paddingInline: 8 } }, '支付宝支付 5 元'),\n        h(s.Button, { loading: busy === 'order', onClick: () => doOrder('wxpay'), style: { whiteSpace: 'normal', paddingInline: 8 } }, '微信支付 5 元')),\n      order && pay && pay.auto && h(React.Fragment, null,\n        h('p', { style: { marginTop: 12 } }, '已生成订单 ' + (order.shortCode || '') + '，请在打开的收银台完成支付；支付成功后本页自动开通。'),\n        h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'minmax(0, 1fr)' } }, h(s.Button, { type: 'primary', loading: busy === 'check', onClick: checkPaid, style: { whiteSpace: 'normal', paddingInline: 8 } }, '我已支付，刷新状态'))),\n      order && pay && !pay.auto && h(React.Fragment, null,\n        h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap' } },\n          h('figure', { style: { margin: 0, textAlign: 'center' } }, h('img', { src: DSH_QR_WECHAT, alt: '微信收款码', style: { width: 200, maxWidth: '42vw', borderRadius: 8 } }), h('figcaption', null, '微信支付 5 元')),\n          h('figure', { style: { margin: 0, textAlign: 'center' } }, h('img', { src: DSH_QR_ALIPAY, alt: '支付宝收款码', style: { width: 200, maxWidth: '42vw', borderRadius: 8 } }), h('figcaption', null, '支付宝 5 元'))),\n        h('p', { style: { marginTop: 12 } }, '备注：' + user.username + ' ' + (order.shortCode || '')),\n        h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'minmax(0, 1fr)' } }, h(s.Button, { type: 'primary', loading: busy === 'check', onClick: checkPaid, style: { whiteSpace: 'normal', paddingInline: 8 } }, '我已支付，刷新状态'))),\n      h('div', { style: { display: 'flex', gap: 12, marginTop: 20 } },\n        h(s.Input, { placeholder: '有卡密填这里', value: code, onChange: (e) => setCode(e.target.value), style: { flex: 1 } }),\n        h(s.Button, { loading: busy === 'redeem', disabled: !code.trim(), onClick: doRedeem }, '卡密开通'))),\n    isVip && h(React.Fragment, null,\n      h('p', null, meta ? ('云端备份：' + new Date(meta.at).toLocaleString() + ' · ' + (meta.size / 1024 / 1024).toFixed(2) + ' MiB') : '账号里还没有云备份'),\n      h('div', { className: 'backup-sync-actions' },\n        h(s.Button, { type: 'primary', loading: busy === 'upload', onClick: doUpload }, '上传'),\n        h(s.Button, { loading: busy === 'restore', disabled: !meta, onClick: doRestore }, '恢复'))),\n    user.role === 'admin' && h(React.Fragment, null,\n      h('h3', { style: { marginTop: 24 } }, '待开通订单（' + pending.length + '）'),\n      pending.length === 0 && h('p', null, '暂无待开通'),\n      pending.map((o) => h('div', { key: o.id, style: { display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 } },\n        h('span', { style: { flex: 1 } }, o.username + ' · 5 元 · ' + (o.shortCode || '') + ' · ' + new Date(o.createdAt).toLocaleString()),\n        h(s.Button, { type: 'primary', size: 'small', loading: busy === 'activate', onClick: () => activate(o) }, '开通'))),\n      h(s.Button, { loading: busy === 'check', onClick: () => run('check', loadPending) }, '刷新待开通')),\n    h('div', { className: 'backup-sync-actions', style: { marginTop: 24, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },\n      h(s.Button, { onClick: () => { pwdForm.resetFields(); setShowPwd(true); } }, '修改密码'),\n      h(s.Button, { onClick: logout }, '退出登录')),\n    h(s.Modal, { title: '修改密码', open: showPwd, className: 'ios-modal', onOk: doChangePwd, onCancel: () => setShowPwd(false),\n        okText: '确认修改', cancelText: '取消', confirmLoading: busy === 'changepw', destroyOnClose: true },\n      h(s.Form, { form: pwdForm, layout: 'vertical' },\n        h(s.Form.Item, { name: 'oldPassword', label: '原密码', rules: [{ required: true, message: '请输入原密码' }] },\n          h(s.Input.Password, { autoComplete: 'current-password', placeholder: '当前密码' })),\n        h(s.Form.Item, { name: 'newPassword', label: '新密码', rules: [{ required: true, message: '请输入新密码' }, { min: 6, message: '新密码至少 6 位' }] },\n          h(s.Input.Password, { autoComplete: 'new-password', placeholder: '至少 6 位' })),\n        h(s.Form.Item, { name: 'confirmPassword', label: '确认新密码', rules: [{ required: true, message: '请再输入一次新密码' }] },\n          h(s.Input.Password, { autoComplete: 'new-password', placeholder: '再输入一次新密码' })),\n        h('p', { style: { margin: 0, color: '#888' } }, '修改后已登录的设备不会退出，下次登录请用新密码。')))));\n}\n";
+    const newComp = "\n// ===== 云备份单份递增合并 helpers (v256) =====\n// 云端只保留一份。上传 = 拉云端那份 + 本机新备份合并后替换同一份：\n// 空值不冲旧值、数组/文件取并集，所以空备份也冲不掉设置。\nfunction DshBkCrc32(bytes) {\n  let table = DshBkCrc32.table;\n  if (!table) {\n    table = DshBkCrc32.table = new Uint32Array(256);\n    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }\n  }\n  let crc = 4294967295;\n  for (let i = 0; i < bytes.length; i++) crc = table[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);\n  return (crc ^ 4294967295) >>> 0;\n}\nfunction DshBkSha256(bytes) {\n  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];\n  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;\n  const len = bytes.length, total = ((len + 9 + 63) >> 6) << 6;\n  const msg = new Uint8Array(total); msg.set(bytes); msg[len] = 128;\n  const dv = new DataView(msg.buffer);\n  dv.setUint32(total - 4, (len << 3) >>> 0); dv.setUint32(total - 8, Math.floor(len / 536870912));\n  const w = new Uint32Array(64), rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  for (let off = 0; off < total; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >>> 3);\n      const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >>> 10);\n      w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;\n    }\n    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;\n    for (let i = 0; i < 64; i++) {\n      const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;\n      const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) >>> 0;\n      h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;\n    }\n    h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;\n    h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;\n  }\n  return [h0,h1,h2,h3,h4,h5,h6,h7].map(x => x.toString(16).padStart(8, '0')).join('');\n}\nasync function DshBkInflate(bytes) {\n  if (typeof DecompressionStream === 'undefined') throw new Error('当前环境不支持解压备份，已取消上传，云端备份未动');\n  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));\n  return new Uint8Array(await new Response(stream).arrayBuffer());\n}\nasync function DshBkParseZip(buf) {\n  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);\n  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);\n  let eocd = -1;\n  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {\n    if (dv.getUint32(i, true) === 101010256 && i + 22 + dv.getUint16(i + 20, true) === bytes.length) { eocd = i; break; }\n  }\n  if (eocd < 0) throw new Error('备份文件损坏，已取消，云端备份未动');\n  const count = dv.getUint16(eocd + 10, true);\n  let p = dv.getUint32(eocd + 16, true);\n  const out = new Map();\n  const dec = new TextDecoder();\n  for (let n = 0; n < count; n++) {\n    if (dv.getUint32(p, true) !== 33639248) throw new Error('备份文件损坏，已取消，云端备份未动');\n    const method = dv.getUint16(p + 10, true);\n    const crc = dv.getUint32(p + 16, true);\n    const csize = dv.getUint32(p + 20, true);\n    const usize = dv.getUint32(p + 24, true);\n    const nameLen = dv.getUint16(p + 28, true);\n    const extraLen = dv.getUint16(p + 30, true);\n    const commentLen = dv.getUint16(p + 32, true);\n    const localOff = dv.getUint32(p + 42, true);\n    const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));\n    const lNameLen = dv.getUint16(localOff + 26, true);\n    const lExtraLen = dv.getUint16(localOff + 28, true);\n    const dataOff = localOff + 30 + lNameLen + lExtraLen;\n    const raw = bytes.subarray(dataOff, dataOff + csize);\n    let data;\n    if (method === 0) data = new Uint8Array(raw);\n    else if (method === 8) data = await DshBkInflate(raw);\n    else throw new Error('备份压缩方式不支持，已取消，云端备份未动');\n    if (data.length !== usize || DshBkCrc32(data) !== crc) throw new Error('备份校验失败，已取消，云端备份未动');\n    out.set(name, data);\n    p += 46 + nameLen + extraLen + commentLen;\n  }\n  return out;\n}\nfunction DshBkBuildZip(entries) {\n  const enc = new TextEncoder();\n  const parts = [], central = [];\n  let offset = 0;\n  const now = new Date();\n  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);\n  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();\n  for (const ent of entries) {\n    const name = enc.encode(ent.name), data = ent.data, crc = DshBkCrc32(data);\n    const local = new DataView(new ArrayBuffer(30));\n    local.setUint32(0, 67324752, true); local.setUint16(4, 20, true);\n    local.setUint16(6, 2048, true); local.setUint16(8, 0, true);\n    local.setUint16(10, dosTime, true); local.setUint16(12, dosDate, true);\n    local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true);\n    local.setUint16(26, name.length, true);\n    parts.push(new Uint8Array(local.buffer), name, data);\n    const cen = new DataView(new ArrayBuffer(46));\n    cen.setUint32(0, 33639248, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);\n    cen.setUint16(8, 2048, true); cen.setUint16(10, 0, true);\n    cen.setUint16(12, dosTime, true); cen.setUint16(14, dosDate, true);\n    cen.setUint32(16, crc, true); cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true);\n    cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);\n    central.push(new Uint8Array(cen.buffer), name);\n    offset += 30 + name.length + data.length;\n  }\n  const cenSize = central.reduce((a, x) => a + x.length, 0);\n  const end = new DataView(new ArrayBuffer(22));\n  end.setUint32(0, 101010256, true);\n  end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);\n  end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);\n  const all = parts.concat(central, [new Uint8Array(end.buffer)]);\n  const total = all.reduce((a, x) => a + x.length, 0);\n  const out = new Uint8Array(total); let o = 0;\n  for (const x of all) { out.set(x, o); o += x.length; }\n  return out;\n}\nfunction DshBkIsEmpty(v) {\n  return v === null || v === undefined || v === '' ||\n    (Array.isArray(v) && v.length === 0) ||\n    (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);\n}\nfunction DshBkMergeValue(oldV, newV) {\n  if (DshBkIsEmpty(newV)) return oldV;\n  if (DshBkIsEmpty(oldV)) return newV;\n  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);\n  if (plain(oldV) && plain(newV)) {\n    const out = {};\n    for (const k of Object.keys(oldV)) out[k] = oldV[k];\n    for (const k of Object.keys(newV)) out[k] = k in out ? DshBkMergeValue(out[k], newV[k]) : newV[k];\n    return out;\n  }\n  if (Array.isArray(oldV) && Array.isArray(newV)) {\n    const keyOf = (x) => {\n      if (!plain(x)) return null;\n      for (const f of ['key', 'id', 'name', 'url', 'path']) if (typeof x[f] === 'string' && x[f]) return f + ':' + x[f];\n      return null;\n    };\n    const out = oldV.slice();\n    const pos = new Map();\n    out.forEach((x, i) => { const k = keyOf(x); if (k && !pos.has(k)) pos.set(k, i); });\n    const seen = new Set(out.map(x => JSON.stringify(x)));\n    for (const x of newV) {\n      const k = keyOf(x);\n      if (k && pos.has(k)) out[pos.get(k)] = DshBkMergeValue(out[pos.get(k)], x);\n      else if (!seen.has(JSON.stringify(x))) { out.push(x); seen.add(JSON.stringify(x)); if (k) pos.set(k, out.length - 1); }\n    }\n    return out;\n  }\n  return newV;\n}\nasync function DshBkMergeBackups(oldBuf, newBuf) {\n  const oldZip = await DshBkParseZip(oldBuf);\n  const newZip = await DshBkParseZip(newBuf);\n  const dec = new TextDecoder(), enc = new TextEncoder();\n  if (!oldZip.has('config.json') || !newZip.has('config.json'))\n    throw new Error('备份缺少配置，已取消上传，云端备份未动');\n  const oldCfg = JSON.parse(dec.decode(oldZip.get('config.json')));\n  const newCfg = JSON.parse(dec.decode(newZip.get('config.json')));\n  const files = new Map();\n  for (const [name, data] of oldZip) if (name !== 'config.json') files.set(name, data);\n  for (const [name, data] of newZip) if (name !== 'config.json' && data.length > 0) files.set(name, data);\n  const manifest = [];\n  const entries = [];\n  for (const [name, data] of files) {\n    manifest.push({ path: name, size: data.length, sha256: DshBkSha256(data) });\n    entries.push({ name, data });\n  }\n  const groups = [];\n  for (const g of [].concat(oldCfg.groups || [], newCfg.groups || [])) if (!groups.includes(g)) groups.push(g);\n  const merged = {\n    format: newCfg.format || oldCfg.format,\n    version: newCfg.version || oldCfg.version,\n    createdAt: new Date().toISOString(),\n    groups,\n    config: DshBkMergeValue(oldCfg.config || {}, newCfg.config || {}),\n    files: manifest,\n  };\n  entries.push({ name: 'config.json', data: enc.encode(JSON.stringify(merged)) });\n  return DshBkBuildZip(entries);\n}\n\nfunction DshAccountBackup(props) {\n  const React = n.default, h = React.createElement;\n  const API = 'https://account.lubao88.dpdns.org';\n  const [form] = s.Form.useForm();\n  const [pwdForm] = s.Form.useForm();\n  const [showPwd, setShowPwd] = n.useState(false);\n  const [user, setUser] = n.useState(null);\n  const [busy, setBusy] = n.useState('');\n  const [err, setErr] = n.useState('');\n  const [order, setOrder] = n.useState(null);\n  const [pay, setPay] = n.useState(null);\n  const [meta, setMeta] = n.useState(null); // 云端唯一一份备份（旧形态多份时显示最大那份，上传后收拢成一份）\n  const [pending, setPending] = n.useState([]);\n  const [code, setCode] = n.useState('');\n  const syncVipGuest244 = (t) => { try { fetch('/website/guangyapan/vip252-sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: t || '' }) }).catch(() => {}); } catch (e) {} }; /*vipGuest244 vipSync265*/\n  const token = () => { try { return localStorage.getItem('caidou-account-token') || ''; } catch (e) { return ''; } };\n  const setToken = (t) => { try { t ? localStorage.setItem('caidou-account-token', t) : localStorage.removeItem('caidou-account-token'); } catch (e) {} try { syncVipGuest244(t); } catch (e) {} };\n  async function api(path, opts) {\n    const o = opts || {};\n    const r = await fetch(API + path, { method: o.method || 'GET', headers: Object.assign({ 'content-type': 'application/json' }, token() ? { authorization: 'Bearer ' + token() } : {}), body: o.body ? JSON.stringify(o.body) : undefined });\n    const j = await r.json().catch(() => ({}));\n    if (!r.ok || j.ok === false) throw new Error(j.error || ('请求失败 ' + r.status));\n    return j;\n  }\n  // 云备份单份递增：云端只保留一份 backup/meta。旧形态若有多份，取最大那份作合并底，\n  // 上传提交后服务端清掉旧多份键，只剩一份。\n  const fmtSize = (n2) => n2 >= 1024 * 1024 ? (n2 / 1024 / 1024).toFixed(2) + ' MiB' : Math.max(1, Math.round(n2 / 1024)) + ' KB';\n  async function pullMetas() {\n    const j = await api('/api/sync/pull?namespace=caimao-cat&since=0&prefix=backup/meta');\n    const list = [];\n    (j.items || []).forEach((x) => {\n      if (x.deleted) return;\n      let m = null; try { m = JSON.parse(x.value); } catch (e) { return; }\n      if (!m || !m.chunks) return;\n      if (x.key === 'backup/meta') list.push(Object.assign({}, m, { id: '', legacy: true }));\n      else if (x.key.indexOf('backup/meta-') === 0) list.push(Object.assign({}, m, { id: x.key.slice(12), legacy: false }));\n    });\n    return list;\n  }\n  const pickBase = (list) => list.slice().sort((a, b) => (b.size || 0) - (a.size || 0))[0] || null;\n  async function pullMeta() {\n    try {\n      const list = await pullMetas();\n      const canonical = list.find((v) => v.legacy) || null;\n      setMeta(canonical || pickBase(list));\n      return list;\n    } catch (e) { setMeta(null); return []; }\n  }\n  async function downloadBackup(v) {\n    const prefix = v.legacy ? 'backup/chunk/' : ('backup/chunk-' + v.id + '-');\n    const j = await api('/api/sync/pull?namespace=caimao-cat&since=0&prefix=' + encodeURIComponent(prefix));\n    const map = {};\n    (j.items || []).forEach((x) => { if (!x.deleted) map[x.key] = x.value; });\n    const parts = [];\n    for (let i = 0; i < v.chunks; i++) { const k = prefix + i; if (!map[k]) throw new Error('云端备份不完整，缺第 ' + (i + 1) + ' 片，已取消'); parts.push(unb64(map[k])); }\n    const total = parts.reduce((a, p) => a + p.length, 0);\n    if (v.size && total !== v.size) throw new Error('云端备份大小校验失败，已取消');\n    const all = new Uint8Array(total); let off = 0;\n    parts.forEach((p) => { all.set(p, off); off += p.length; });\n    return all;\n  }\n  async function loadPending() {\n    try { const j = await api('/api/admin/orders?status=pending'); setPending(j.orders || []); } catch (e) { setPending([]); }\n  }\n  async function refreshMe() {\n    if (!token()) { setUser(null); return null; }\n    const j = await api('/api/me');\n    setUser(j.user); try { syncVipGuest244(token()); } catch (e) {}\n    if (j.user && (j.user.vip || j.user.role === 'admin')) pullMeta();\n    if (j.user && j.user.role === 'admin') loadPending();\n    return j.user;\n  }\n  n.useEffect(() => { refreshMe().catch(() => { setToken(''); setUser(null); }); }, []);\n  async function run(label, fn) {\n    setBusy(label); setErr('');\n    try { return await fn(); } catch (e) { setErr(e.message || '操作失败，请稍后重试'); return null; } finally { setBusy(''); }\n  }\n  const doAuth = (mode) => run(mode, async () => {\n    const v = await form.validateFields();\n    const j = await api(mode === 'register' ? '/api/register' : '/api/login', { method: 'POST', body: { username: v.username.trim(), password: v.password } });\n    setToken(j.token); setUser(j.user);\n    s.message.success(mode === 'register' ? '注册成功' : '登录成功');\n    await refreshMe();\n  });\n  const doOrder = (type) => run('order', async () => {\n    const j = await api('/api/order/create', { method: 'POST', body: {} });\n    if (j.vip) { await refreshMe(); return; }\n    setOrder(j.order); setPay(j.pay || null);\n    const url = j.pay && j.pay.payUrls && j.pay.payUrls[type || 'alipay'];\n    if (url) { try { window.open(url, '_blank'); } catch (e) { location.href = url; } }\n  });\n  const checkPaid = () => run('check', async () => {\n    if (order) { try { const j = await api('/api/order/status?id=' + order.id); if (j.vip) { setOrder(null); setPay(null); await refreshMe(); s.message.success('已开通永久 VIP'); return; } } catch (e) {} }\n    const u = await refreshMe();\n    if (u && (u.vip || u.role === 'admin')) { setOrder(null); setPay(null); s.message.success('已开通永久 VIP'); }\n    else s.message.info(pay && pay.auto ? '还未到账，支付成功后自动开通，请稍等' : '还未开通，付款后等待管理员确认再刷新');\n  });\n  n.useEffect(() => {\n    if (!order || !pay || !pay.auto) return;\n    const timer = setInterval(async () => {\n      try { const j = await api('/api/order/status?id=' + order.id);\n        if (j.vip) { clearInterval(timer); setOrder(null); setPay(null); await refreshMe(); s.message.success('支付成功，已自动开通永久 VIP'); } } catch (e) {}\n    }, 3000);\n    return () => clearInterval(timer);\n  }, [order && order.id]);\n  const doRedeem = () => run('redeem', async () => {\n    await api('/api/order/redeem', { method: 'POST', body: { code: code.trim() } });\n    setCode(''); await refreshMe(); s.message.success('已开通永久 VIP');\n  });\n  const b64 = (buf) => { let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); return btoa(bin); };\n  const unb64 = (str) => { const bin = atob(str); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };\n  const askConfirm = (title, content, okText) => new Promise((resolve) => {\n    s.Modal.confirm({ title, content, okText: okText || '确定', cancelText: '取消',\n      onOk: () => resolve(true), onCancel: () => resolve(false) });\n  });\n  const uploadBackup = (reset) => run(reset ? 'resetUpload' : 'upload', async () => {\n      const list = reset ? [] : await pullMetas();\n      const base = reset ? null : pickBase(list);\n      const r = await fetch('/website/backup');\n      if (!r.ok) throw new Error('生成备份失败 ' + r.status);\n      let buf = new Uint8Array(await r.arrayBuffer());\n      if (buf.byteLength < 2048) throw new Error('这次生成的备份异常地小（' + buf.byteLength + ' 字节），已取消，云端旧备份未动');\n      if (base) {\n        const cloud = await downloadBackup(base);\n        buf = await DshBkMergeBackups(cloud, buf);\n      }\n      if (buf.byteLength > 32 * 1024 * 1024) throw new Error('备份超过 32 MiB，账号云备份暂不支持');\n      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);\n      const CH = 192 * 1024, chunks = Math.ceil(buf.byteLength / CH);\n      const now = Date.now();\n      const items = [];\n      for (let i = 0; i < chunks; i++) items.push({ key: 'backup/stage-' + id + '-' + i, value: b64(buf.slice(i * CH, (i + 1) * CH)), updatedAt: now + i });\n      for (let i = 0; i < items.length; i += 40) await api('/api/sync/push', { method: 'POST', body: { namespace: 'caimao-cat', items: items.slice(i, i + 40) } });\n      // 提交才替换云端那一份（服务端原子提交）；提交前失败，云端那份原样不动。\n      // reset 时服务端校验完整后才清掉旧份并换成本机这份，不与旧备份合并。\n      await api('/api/backup/commit', { method: 'POST', body: { id, chunks, size: buf.byteLength, ...(reset ? { reset: true, confirm: 'RESET_BACKUP' } : {}) } });\n      await pullMeta();\n      s.message.success(reset\n        ? '云端旧备份已清除，已按当前设备重新备份（' + fmtSize(buf.byteLength) + '）'\n        : '云备份已递增合并，云端还是同一份（' + fmtSize(buf.byteLength) + '）');\n    });\n  const doUpload = () => s.Modal.confirm({\n    title: '上传备份？',\n    content: '云端只保留一份。这次上传会先和云端那份递增合并（新设置加上、旧设置不丢，空备份也冲不掉），合并完还是同一份。将配置、记录、本地 JS、外部猫源及内置弹幕数据打包上传到你的账号。期间暂停内置弹幕操作，并停止外部猫源；播放需要重新进入。',\n    okText: '上传', cancelText: '取消',\n    onOk: () => uploadBackup(false),\n  });\n  const doResetUpload = () => s.Modal.confirm({\n    title: '清除云备份并重新备份？',\n    content: '云端旧备份会全部清掉，只保留当前这台设备这次生成的备份；本机没有的旧设置、登录和文件不会再合并回来。先确认当前设置都在。上传或校验失败时云端旧备份不动，成功后才清除替换。',\n    okText: '清除并重新备份', okType: 'danger', cancelText: '取消',\n    onOk: () => uploadBackup(true),\n  });\n  const doRestore = () => {\n    if (!meta) return;\n    s.Modal.confirm({\n      title: '恢复云端备份？',\n      content: '恢复云端那一份（' + new Date(meta.at).toLocaleString() + ' · ' + fmtSize(meta.size) +\n        '）。将覆盖本机备份中的配置、同名源文件及内置弹幕数据；云端那份保留不动。期间暂停内置弹幕操作，并停止外部猫源；完成后请重启服务，正在播放的内容需要重新进入。',\n      okText: '恢复', cancelText: '取消',\n      onOk: () => run('restore', async () => {\n        const all = await downloadBackup(meta);\n        const r = await fetch('/website/backup', { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: all });\n        const jj = await r.json().catch(() => ({}));\n        if (!r.ok || jj.code !== 0) throw new Error(jj.message || ('恢复失败 ' + r.status));\n        s.message.success('云备份恢复成功，请重启服务以完整生效', 8);\n      }),\n    });\n  };\n  const activate = (o) => run('activate', async () => {\n    await api('/api/admin/activate', { method: 'POST', body: { orderId: o.id } });\n    s.message.success('已开通 ' + o.username);\n    await loadPending();\n  });\n  const doChangePwd = async () => {\n    let v;\n    try { v = await pwdForm.validateFields(); } catch (e) { return; }\n    if (v.newPassword !== v.confirmPassword) { s.message.error('两次输入的新密码不一致'); return; }\n    if (v.newPassword === v.oldPassword) { s.message.error('新密码不能和原密码相同'); return; }\n    setBusy('changepw');\n    try {\n      await api('/api/change-password', { method: 'POST', body: { oldPassword: v.oldPassword, newPassword: v.newPassword } });\n      setShowPwd(false); pwdForm.resetFields();\n      s.message.success('密码修改成功，下次登录请用新密码');\n    } catch (e) { s.message.error(e.message || '修改失败，请稍后重试'); }\n    finally { setBusy(''); }\n  };\n  const logout = () => { setToken(''); setUser(null); setOrder(null); setMeta(null); setPending([]); };\n  const isVip = user && (user.vip || user.role === 'admin');\n  const wrap = (children) => h('div', { className: 'backup-sync', 'aria-busy': !!busy },\n    err && h(s.Alert, { type: 'error', showIcon: true, message: err, role: 'alert', style: { marginBottom: 16 } }), children);\n  if (!user) return wrap(h(s.Form, { form, layout: 'vertical' },\n    h(s.Alert, { type: 'info', showIcon: true, message: '注册登录后，云备份存进你的账号，换设备登录即可恢复。注册免费，云备份需开通 VIP（5 元永久）。', style: { marginBottom: 20 } }),\n    h(s.Form.Item, { name: 'username', label: '用户名', rules: [{ required: true, message: '请输入用户名' }] }, h(s.Input, { autoComplete: 'username', placeholder: '2-32 位字母/数字/下划线/中文' })),\n    h(s.Form.Item, { name: 'password', label: '密码', rules: [{ required: true, message: '请输入密码' }, { min: 6, message: '密码至少 6 位' }] }, h(s.Input.Password, { autoComplete: 'current-password', placeholder: '至少 6 位' })),\n    h('div', { className: 'backup-sync-actions' },\n      h(s.Button, { type: 'primary', loading: busy === 'login', onClick: () => doAuth('login') }, '登录'),\n      h(s.Button, { loading: busy === 'register', onClick: () => doAuth('register') }, '注册'))));\n  return wrap(h(React.Fragment, null,\n    h(s.Alert, { type: isVip ? 'success' : 'info', showIcon: true, style: { marginBottom: 20 },\n      message: user.username + (user.role === 'admin' ? '（管理员 · 永久 VIP）' : isVip ? '（永久 VIP）' : '（未开通 VIP）') }),\n    !isVip && h(React.Fragment, null,\n      h('p', null, '开通云备份：支付 5 元（永久），支付成功后自动开通，无需卡密、无需等待管理员。'),\n      h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },\n        h(s.Button, { type: 'primary', loading: busy === 'order', onClick: () => doOrder('alipay'), style: { whiteSpace: 'normal', paddingInline: 8 } }, '支付宝支付 5 元'),\n        h(s.Button, { loading: busy === 'order', onClick: () => doOrder('wxpay'), style: { whiteSpace: 'normal', paddingInline: 8 } }, '微信支付 5 元')),\n      order && pay && pay.auto && h(React.Fragment, null,\n        h('p', { style: { marginTop: 12 } }, '已生成订单 ' + (order.shortCode || '') + '，请在打开的收银台完成支付；支付成功后本页自动开通。'),\n        h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'minmax(0, 1fr)' } }, h(s.Button, { type: 'primary', loading: busy === 'check', onClick: checkPaid, style: { whiteSpace: 'normal', paddingInline: 8 } }, '我已支付，刷新状态'))),\n      order && pay && !pay.auto && h(React.Fragment, null,\n        h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap' } },\n          h('figure', { style: { margin: 0, textAlign: 'center' } }, h('img', { src: DSH_QR_WECHAT, alt: '微信收款码', style: { width: 200, maxWidth: '42vw', borderRadius: 8 } }), h('figcaption', null, '微信支付 5 元')),\n          h('figure', { style: { margin: 0, textAlign: 'center' } }, h('img', { src: DSH_QR_ALIPAY, alt: '支付宝收款码', style: { width: 200, maxWidth: '42vw', borderRadius: 8 } }), h('figcaption', null, '支付宝 5 元'))),\n        h('p', { style: { marginTop: 12 } }, '备注：' + user.username + ' ' + (order.shortCode || '')),\n        h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'minmax(0, 1fr)' } }, h(s.Button, { type: 'primary', loading: busy === 'check', onClick: checkPaid, style: { whiteSpace: 'normal', paddingInline: 8 } }, '我已支付，刷新状态'))),\n      h('div', { style: { display: 'flex', gap: 12, marginTop: 20 } },\n        h(s.Input, { placeholder: '有卡密填这里', value: code, onChange: (e) => setCode(e.target.value), style: { flex: 1 } }),\n        h(s.Button, { loading: busy === 'redeem', disabled: !code.trim(), onClick: doRedeem }, '卡密开通'))),\n    isVip && h(React.Fragment, null,\n      h('p', null, meta ? ('云端备份（一份，递增合并）：' + new Date(meta.at).toLocaleString() + ' · ' + fmtSize(meta.size)) : '账号里还没有云备份'),\n      h('div', { className: 'backup-sync-actions', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },\n        h(s.Button, { type: 'primary', loading: busy === 'upload', onClick: doUpload }, '上传备份'),\n        h(s.Button, { loading: busy === 'restore', disabled: !meta, onClick: doRestore }, '恢复'),\n        h(s.Button, { danger: true, loading: busy === 'resetUpload', onClick: doResetUpload }, '清除并重新备份'),\n        h(s.Button, { loading: busy === 'refresh', onClick: () => run('refresh', pullMeta) }, '刷新'))),\n    user.role === 'admin' && h(React.Fragment, null,\n      h('h3', { style: { marginTop: 24 } }, '待开通订单（' + pending.length + '）'),\n      pending.length === 0 && h('p', null, '暂无待开通'),\n      pending.map((o) => h('div', { key: o.id, style: { display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 } },\n        h('span', { style: { flex: 1 } }, o.username + ' · 5 元 · ' + (o.shortCode || '') + ' · ' + new Date(o.createdAt).toLocaleString()),\n        h(s.Button, { type: 'primary', size: 'small', loading: busy === 'activate', onClick: () => activate(o) }, '开通'))),\n      h(s.Button, { loading: busy === 'check', onClick: () => run('check', loadPending) }, '刷新待开通')),\n    h('div', { className: 'backup-sync-actions', style: { marginTop: 24, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } },\n      h(s.Button, { onClick: () => { pwdForm.resetFields(); setShowPwd(true); } }, '修改密码'),\n      h(s.Button, { onClick: logout }, '退出登录')),\n    h(s.Modal, { title: '修改密码', open: showPwd, className: 'ios-modal', onOk: doChangePwd, onCancel: () => setShowPwd(false),\n        okText: '确认修改', cancelText: '取消', confirmLoading: busy === 'changepw', destroyOnClose: true },\n      h(s.Form, { form: pwdForm, layout: 'vertical' },\n        h(s.Form.Item, { name: 'oldPassword', label: '原密码', rules: [{ required: true, message: '请输入原密码' }] },\n          h(s.Input.Password, { autoComplete: 'current-password', placeholder: '当前密码' })),\n        h(s.Form.Item, { name: 'newPassword', label: '新密码', rules: [{ required: true, message: '请输入新密码' }, { min: 6, message: '新密码至少 6 位' }] },\n          h(s.Input.Password, { autoComplete: 'new-password', placeholder: '至少 6 位' })),\n        h(s.Form.Item, { name: 'confirmPassword', label: '确认新密码', rules: [{ required: true, message: '请再输入一次新密码' }] },\n          h(s.Input.Password, { autoComplete: 'new-password', placeholder: '再输入一次新密码' })),\n        h('p', { style: { margin: 0, color: '#888' } }, '修改后已登录的设备不会退出，下次登录请用新密码。')))));\n}\n";
+    const variants = [
+      ['vipSync265', oldComp, newComp],
+      ['yingtan252', oldComp.replace('/*vipGuest244 vipSync265*/', '/*vipGuest244 yingtan252*/'),
+                     newComp.replace('/*vipGuest244 vipSync265*/', '/*vipGuest244 yingtan252*/')],
+    ];
+    for (const [tag, oc, nc] of variants) {
+      const c = wb.split(oc).length - 1;
+      log('old account component count=' + c + ' variant=' + tag);
+      if (c !== 1) continue;
+      const next = wb.replace(oc, nc);
+      new Function(next);
+      globalThis.websiteBundle = next;
+      log('website patch applied: cloud backup single merge + reset, bundle bytes=' + next.length);
+      return;
+    }
+    warn('old component not unique, patch skipped, original kept');
+  } catch (e) { warn('patch fail, original kept', e && e.message); }
+})();
+// ===== account-backup-fix-v281 end =====
+
