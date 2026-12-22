@@ -61850,3 +61850,1182 @@ log('loaded', SEG, 'patch applied');
 })();
 // ===== end gdrile-sublines-v284 =====
 
+
+// ===== gdrile-purelines-v285 (appended segment, baseline v284) =====
+// Cd GDrile热播子线路纯子文件夹名 (Kimura 2026-12-22: 不带光鸭可以么,
+// 要像 Cd 我的鸭鸭一样 嘉宾席/主舞台)。机制实测: vod_play_from 即
+// play flag, 中央 prCore2 按 flag 前缀分发 (startsWith 光鸭->DFt 等),
+// 纯子文件夹名 flag 无任何盘前缀命中会返回 undefined 播不了; 集 id
+// 是 shareId*fileId 本身带盘信息。故本段在 gdrile /detail 后把
+// 「光鸭·X」「光鸭无限·X」改纯名 X, /play 前拦截: 纯名 flag 按
+// 记录/集 id 形态还原成光鸭 flag 再交原 handler 分发。光鸭与光鸭
+// 无限同子名同集 id 的重复组去重只留一条 (play 同走 DFt, 显示与
+// 我的鸭鸭一致两条); 同纯名但集不同的组 (多链接/无限集不同) 加
+// 不可见零宽后缀区分 flag, 显示仍是纯名。旧缓存 detail 的
+// 「光鸭·X」flag 不拦截, 原分发照常。整段可删回滚 v284。
+// 日志 [gdrile285]。
+;(() => {
+'use strict';
+if (globalThis.__GDRILE_PURELINES_V285) return;
+globalThis.__GDRILE_PURELINES_V285 = true;
+const SEG = 'gdrile-purelines-v285';
+function log(...a) { try { console.log('[gdrile285] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[gdrile285] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const ZW = '\u200b';
+const flagMap = new Map(); // pureFlag(含零宽) -> 原盘 flag (光鸭/光鸭无限)
+const PAN_PREFIX = /^(光鸭无限|光鸭|百度|夸克|UC|阿里|115|123|天翼|迅雷|移动)/;
+const GY_ID = /^\d+_[A-Za-z0-9_-]+\*/;
+
+function purifyVod(vod) {
+  if (!vod || !vod.vod_play_from || !vod.vod_play_url) return false;
+  const froms = S(vod.vod_play_from).split('$$$');
+  const groups = S(vod.vod_play_url).split('$$$');
+  if (froms.length !== groups.length) return false;
+  if (!froms.some((f) => /^(光鸭无限|光鸭)·/.test(f))) return false;
+  const outFroms = [];
+  const outGroups = [];
+  const seen = new Map(); // pureName -> Set(epsKey)
+  let changed = false;
+  froms.forEach((from, i) => {
+    const m = /^(光鸭无限|光鸭)·(.+)$/.exec(from);
+    if (!m) { outFroms.push(from); outGroups.push(groups[i]); return; }
+    changed = true;
+    const base = m[1];
+    let pure = m[2];
+    const epsKey = groups[i].split('#').map((e) => e.slice(e.indexOf('$') + 1)).sort().join('|');
+    if (!seen.has(pure)) seen.set(pure, new Set());
+    if (seen.get(pure).has(epsKey)) { log('dedupe identical subline', vod.vod_name || vod.vod_id, from); return; }
+    seen.get(pure).add(epsKey);
+    while (outFroms.includes(pure)) pure += ZW;
+    flagMap.set(pure, base);
+    outFroms.push(pure);
+    outGroups.push(groups[i]);
+  });
+  if (changed) {
+    vod.vod_play_from = outFroms.join('$$$');
+    vod.vod_play_url = outGroups.join('$$$');
+    log('pure lines', vod.vod_name || vod.vod_id, 'from=' + outFroms.map((f) => f.replace(/\u200b/g, '')).join('$$$'));
+  }
+  return changed;
+}
+function purifyResult(r) {
+  try {
+    if (r && Array.isArray(r.list)) for (const vod of r.list) {
+      try { purifyVod(vod); } catch (e) { warn('purify fail, original kept', vod && (vod.vod_name || vod.vod_id), e && e.message); }
+    }
+  } catch (e) { warn('purify result fail', e && e.message); }
+  return r;
+}
+function rewritePlayReq(req) {
+  try {
+    const body = req && req.body;
+    if (!body) return req;
+    const flag = S(body.flag);
+    if (!flag || PAN_PREFIX.test(flag)) return req;
+    let base = flagMap.get(flag);
+    if (!base && GY_ID.test(S(body.id))) base = '光鸭';
+    if (base) {
+      log('play flag rewrite', JSON.stringify(flag.replace(/\u200b/g, '')), '->', base);
+      body.flag = base; // 原地改, 保留 fastify req.server 等不可枚举属性
+      return req;
+    }
+  } catch (e) { warn('play rewrite fail', e && e.message); }
+  return req;
+}
+function wrapApi(origApi) {
+  const api = async function (t) {
+    const wrapped = new Proxy(t, {
+      get: function (target, prop) {
+        if (prop === 'post') {
+          return function (path, handler) {
+            if (path === '/detail' && typeof handler === 'function') {
+              return target.post(path, async function (req) { return purifyResult(await handler(req)); });
+            }
+            if (path === '/play' && typeof handler === 'function') {
+              return target.post(path, async function (req) { return handler(rewritePlayReq(req)); });
+            }
+            return target.post(path, handler);
+          };
+        }
+        const v = target[prop];
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    return origApi(wrapped);
+  };
+  api.__gdrilePurelines285 = true;
+  return api;
+}
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      let r;
+      try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+      const apply = function (list) {
+        try {
+          if (Array.isArray(list)) {
+            const g = list.find((s) => s && s.meta && s.meta.key === 'gdrile');
+            if (g && typeof g.api === 'function' && !g.api.__gdrilePurelines285) { g.api = wrapApi(g.api); log('gdrile api wrapped purelines285'); }
+            else if (!g) warn('gdrile not in list');
+          }
+        } catch (e) { warn('wrap fail', e && e.message); }
+        return list;
+      };
+      if (r && typeof r.then === 'function') return r.then(apply);
+      return apply(r);
+    };
+    log('$Br wrapped gdrile purelines285');
+  } else warn('$Br not found');
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+globalThis.__GDRILE285_TEST = { SEG, purifyVod, purifyResult, rewritePlayReq, flagMap };
+log('loaded', SEG, 'patch applied');
+})();
+// ===== end gdrile-purelines-v285 =====
+
+
+// ===== ep-organize-v286 (appended segment, baseline v285) =====
+// 「剧集整理线路分发」开关 (Kimura 2026-12-22 09:48 定): 设置里
+// 「简化网盘剧集名称」正下方加开关, 默认开启, 全站网盘线生效。
+// 开启: detail 集号升序 (v283 epKey) + 分享多子文件夹拆纯名子线路
+// (根目录归「正片」, 单子文件夹不拆), 六盘 光鸭/百度/夸克/UC/移动/
+// 天翼。关闭: 恢复原样 (含 GDrile热播不排序不拆分)。
+// 实现: 不改中央 dr/ro/prCore2。① dr 钩子 (照 gyci273 包 dr 先例):
+// 开时对 dr 结果 froms/urls 逐组排序, 并按分享链接列目录拿
+// fileId->文件夹映射拆子线路「盘·子夹」(光鸭照 v284 expandShare,
+// 夸克/UC sharepage 匿名接口, 百度 share/verify+share/list 匿名,
+// 天翼 getShareInfoByCodeV2+listShareDir, 移动分享接口加密未列目录
+// 只排序); 关时记录 dr 原始结果。② HTTP 层拦截 detail/play (照
+// gyci273 catServerFactory 先例): 开时把「盘·X」改纯名 X (照 v285,
+// 同名同集去重, 撞名零宽后缀, play 前 flag 还原盘名分发); 关时按
+// 集 id 集合匹配 dr 原始记录整组还原, 抵消 v283 排序/v284 拆分/
+// v285 纯名。开关存 db /ep_organize_setting, 未设置默认开。UI 照
+// pan-display-setting-row 原样加行, 后端路由借 wlt 挂
+// /website/guangyapan/ep-organize-setting (照 magnet-setting 先例)。
+// 整段可删回滚 v285。日志 [eporg286]。
+;(() => {
+'use strict';
+if (globalThis.__EP_ORGANIZE_V286) return;
+globalThis.__EP_ORGANIZE_V286 = true;
+const SEG = 'ep-organize-v286';
+function log(...a) { try { console.log('[eporg286] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[eporg286] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const ZW = '\u200b';
+const VIDEO_EXT = ['.mp4', '.mkv', '.webm', '.avi', '.wmv', '.flv', '.mov', '.mpeg', '.mpg', '.m4v', '.ts', '.m2ts', '.3gp', '.rm', '.rmvb', '.iso'];
+const isVideoName = (n) => { const s = S(n).toLowerCase(); return VIDEO_EXT.some((e) => s.endsWith(e)); };
+const safeName = (s) => S(s).replace(/\$/g, ' ').replace(/#/g, ' ').replace(/\s+/g, ' ').trim();
+const naturalCmp = (a, b) => S(a).localeCompare(S(b), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+
+// ---------- 开关: db /ep_organize_setting/on, 未设置默认开 ----------
+let capturedDb = null;
+globalThis.__EPORG_ON = true;
+async function switchOn(server) {
+  try {
+    const db = (server && server.db) || capturedDb;
+    if (!db) return globalThis.__EPORG_ON !== false;
+    const o = await db.getObjectDefault('/ep_organize_setting', {});
+    const on = !(o && o.on === false);
+    globalThis.__EPORG_ON = on;
+    return on;
+  } catch (e) { return globalThis.__EPORG_ON !== false; }
+}
+try {
+  if (typeof wlt === 'function') {
+    const _wlt = wlt;
+    wlt = async function (t) {
+      await _wlt(t);
+      t.get('/ep-organize-setting', async function (e, r) {
+        const on = await switchOn(e.server);
+        r.send({ code: 0, data: { epOrganize: on } });
+      });
+      t.put('/ep-organize-setting', async function (e, r) {
+        const on = !(e.body && e.body.epOrganize === false);
+        try { await e.server.db.push('/ep_organize_setting/on', on); } catch (_) {}
+        globalThis.__EPORG_ON = on;
+        log('剧集整理线路分发开关 ->', on ? '开' : '关');
+        r.send({ code: 0, data: { epOrganize: on } });
+      });
+      log('ep-organize-setting routes mounted');
+    };
+  } else log('wlt not function, ep-organize routes skipped');
+} catch (e) { log('mount ep-organize fail', e && e.message); }
+
+// ---------- 前端: 简化网盘剧集名称行正下方加同款行 ----------
+try {
+  let wb = globalThis.websiteBundle;
+  if (typeof wb === 'string' && wb.indexOf('EpOrgSw') < 0) {
+    const anchor = 'onChange:l})))}function panAdv()';
+    const comp = 'function EpOrgSw(){var sOn=n.default.useState(null),on=sOn[0],setOn=sOn[1];'
+      + 'n.default.useEffect(function(){fetch("/website/guangyapan/ep-organize-setting").then(function(r){return r.json()}).then(function(j){setOn(!(j&&j.data&&j.data.epOrganize===false))}).catch(function(){setOn(true)});},[]);'
+      + 'var tg=function(v){setOn(!!v);fetch("/website/guangyapan/ep-organize-setting",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({epOrganize:!!v})}).catch(function(){})};'
+      + 'return n.default.createElement("div",{className:"pan-display-setting-row"},n.default.createElement("label",{htmlFor:"pan-ep-organize"},"剧集整理线路分发"),n.default.createElement(s.Switch,{id:"pan-ep-organize",checked:on!==false,loading:on===null,disabled:on===null,onChange:tg}))}';
+    if (wb.indexOf(anchor) >= 0) {
+      // EpOrgSw 必须是 Card 内、简化行 div 的兄弟节点(独立一行), 不能插进
+      // 简化行 grid 内部(真机竖排挤压教训 2026-12-22)
+      wb = wb.replace(anchor, 'onChange:l})),n.default.createElement(EpOrgSw,null))}' + comp + 'function panAdv()');
+      new Function(wb);
+      globalThis.websiteBundle = wb;
+      log('website patch applied: EpOrgSw switch under simplifyEpisodeNames, bundle bytes=' + wb.length);
+    } else log('website anchor not found, switch UI skipped');
+  }
+} catch (e) { log('website patch fail, original kept', e && e.message); }
+
+// ---------- 分享目录列举: Map fileId -> {folder, name} ----------
+async function fetchJson(url, opts, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 15000);
+  try {
+    const res = await fetch(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+    const txt = await res.text();
+    let j = {};
+    try { j = JSON.parse(txt); } catch (e) {}
+    return { status: res.status, json: j, headers: res.headers };
+  } finally { clearTimeout(timer); }
+}
+// 光鸭: 照 v284 expandShare
+async function listGuangya(shareId) {
+  const T = globalThis.__GDRILE284_TEST;
+  if (!T || !T.expandShare) throw new Error('guangya expandShare hook missing');
+  return T.expandShare(shareId);
+}
+// 夸克/UC: sharepage 匿名接口 (2026-12-22 实测夸克 token/detail 200)
+async function listQuarkLike(host, pr, pwdId, passcode) {
+  const base = 'https://' + host + '/1/clouddrive/share/sharepage';
+  const referer = host.includes('uc.cn') ? 'https://drive.uc.cn' : 'https://pan.quark.cn';
+  const tr = await fetchJson(base + '/token?pr=' + pr + '&fr=pc', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Referer: referer },
+    body: JSON.stringify({ pwd_id: pwdId, passcode: passcode || '' }),
+  });
+  const stoken = S(tr.json && tr.json.data && tr.json.data.stoken);
+  if (!stoken) throw new Error('sharepage token status=' + tr.status);
+  const map = new Map();
+  const queue = [{ fid: '0', folder: '' }];
+  let guard = 0;
+  while (queue.length) {
+    if (++guard > 500) throw new Error('share folders too many');
+    const cur = queue.shift();
+    for (let page = 1; page <= 20; page++) {
+      const u = base + '/detail?pr=' + pr + '&fr=pc&pwd_id=' + encodeURIComponent(pwdId)
+        + '&stoken=' + encodeURIComponent(stoken) + '&pdir_fid=' + encodeURIComponent(cur.fid)
+        + '&force=0&_page=' + page + '&_size=100&_fetch_banner=0&_fetch_share=0&_fetch_total=1';
+      const r = await fetchJson(u, { headers: { Referer: referer } });
+      const list = (r.json && r.json.data && r.json.data.list) || [];
+      for (const x of list) {
+        const fid = S(x && x.fid), name = S(x && x.file_name);
+        if (!fid || !name) continue;
+        if (x.dir === true || x.file_type === 0 && x.category === 0 && !isVideoName(name)) {
+          queue.push({ fid, folder: cur.folder ? cur.folder + '/' + name : name });
+        } else if (isVideoName(name)) map.set(fid, { folder: cur.folder, name });
+      }
+      if (list.length < 100) break;
+    }
+  }
+  return map;
+}
+// 百度: share/verify 拿 BDCLND + share/list shorturl/dir (2026-12-22 实测 200)
+async function listBaidu(short, pwd) {
+  let cookie = '';
+  if (pwd) {
+    const v = await fetchJson('https://pan.baidu.com/share/verify?surl=' + encodeURIComponent(short) + '&pwd=' + encodeURIComponent(pwd), {
+      method: 'POST',
+      headers: { Referer: 'https://pan.baidu.com/s/1' + short, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'pwd=' + encodeURIComponent(pwd) + '&vcode=&vcode_str=',
+    });
+    const sc = v.headers && v.headers.get ? S(v.headers.get('set-cookie')) : '';
+    const m = /BDCLND=[^;]+/.exec(sc);
+    if (m) cookie = m[0];
+    else if (v.json && v.json.randsk) cookie = 'BDCLND=' + v.json.randsk;
+  }
+  const map = new Map();
+  const queue = [{ dir: '', folder: '' }];
+  let guard = 0;
+  while (queue.length) {
+    if (++guard > 500) throw new Error('share folders too many');
+    const cur = queue.shift();
+    for (let page = 1; page <= 20; page++) {
+      let u = 'https://pan.baidu.com/share/list?root=' + (cur.dir ? '0' : '1') + '&shorturl=' + encodeURIComponent(short)
+        + '&page=' + page + '&num=100&order=time';
+      if (cur.dir) u += '&dir=' + encodeURIComponent(cur.dir);
+      const r = await fetchJson(u, { headers: { Referer: 'https://pan.baidu.com/s/1' + short, Cookie: cookie } });
+      if (!r.json || r.json.errno !== 0) throw new Error('baidu share/list errno=' + (r.json && r.json.errno));
+      const list = Array.isArray(r.json.list) ? r.json.list : [];
+      for (const x of list) {
+        const fsId = S(x && x.fs_id), name = S(x && x.server_filename), path = S(x && x.path);
+        if (!fsId || !name) continue;
+        if (S(x.isdir) === '1') queue.push({ dir: path, folder: cur.folder ? cur.folder + '/' + name : name });
+        else if (isVideoName(name)) map.set(fsId, { folder: cur.folder, name });
+      }
+      if (list.length < 100) break;
+    }
+  }
+  return map;
+}
+// 天翼: getShareInfoByCodeV2 + listShareDir (无样本分享, 未实测)
+async function listTianyi(code, pwd) {
+  const info = await fetchJson('https://cloud.189.cn/api/open/share/getShareInfoByCodeV2.action?shareCode=' + encodeURIComponent(code), {
+    headers: { Referer: 'https://cloud.189.cn', Accept: 'application/json' },
+  });
+  const d = (info.json && (info.json.data || info.json)) || {};
+  const shareId = S(d.shareId || d.id);
+  if (!shareId) throw new Error('tianyi share info status=' + info.status);
+  const map = new Map();
+  const queue = [{ fileId: S(d.fileId || '-11'), folder: '' }];
+  let guard = 0;
+  while (queue.length) {
+    if (++guard > 500) throw new Error('share folders too many');
+    const cur = queue.shift();
+    const u = 'https://cloud.189.cn/api/open/share/listShareDir.action?shareId=' + encodeURIComponent(shareId)
+      + '&fileId=' + encodeURIComponent(cur.fileId) + '&isFolder=true&orderBy=1&order=ASC&pageNum=1&pageSize=200'
+      + (pwd ? '&accessCode=' + encodeURIComponent(pwd) : '');
+    const r = await fetchJson(u, { headers: { Referer: 'https://cloud.189.cn', Accept: 'application/json' } });
+    const fd = (r.json && r.json.fileListAO) || {};
+    for (const x of (fd.folderList || [])) {
+      const id = S(x && x.id), name = S(x && x.name);
+      if (id && name) queue.push({ fileId: id, folder: cur.folder ? cur.folder + '/' + name : name });
+    }
+    for (const x of (fd.fileList || [])) {
+      const id = S(x && x.id), name = S(x && x.name);
+      if (id && name && isVideoName(name)) map.set(id, { folder: cur.folder, name });
+    }
+  }
+  return map;
+}
+
+function parseShare(url) {
+  const u = S(url).trim();
+  let m = /guangyapan\.com\/s\/([^/#?]+)/i.exec(u);
+  if (m) return { pan: '光鸭', key: 'gy:' + m[1], list: () => listGuangya(m[1]) };
+  m = /pan\.quark\.cn\/s\/([A-Za-z0-9]+)(?:[?#].*?(?:pwd|passcode)=([A-Za-z0-9]+))?/i.exec(u);
+  if (m) return { pan: '夸克', key: 'qk:' + m[1], list: () => listQuarkLike('drive-pc.quark.cn', 'ucpro', m[1], m[2] || '') };
+  m = /drive\.uc\.cn\/s\/([A-Za-z0-9]+)(?:[?#].*?(?:pwd|passcode)=([A-Za-z0-9]+))?/i.exec(u);
+  if (m) return { pan: 'UC', key: 'uc:' + m[1], list: () => listQuarkLike('drive.uc.cn', 'UCBrowser', m[1], m[2] || '') };
+  m = /pan\.baidu\.com\/s\/1?([A-Za-z0-9_-]+)(?:\?pwd=([A-Za-z0-9]+))?/i.exec(u);
+  if (m) return { pan: '百度', key: 'bd:' + m[1], list: () => listBaidu(m[1], m[2] || '') };
+  m = /cloud\.189\.cn\/(?:web\/share\?code=|t\/)([A-Za-z0-9]+)/i.exec(u);
+  if (m) return { pan: '天翼', key: 'ty:' + m[1], list: () => listTianyi(m[1], '') };
+  if (/caiyun\.139\.com|yun\.139\.com/i.test(u)) return { pan: '移动', key: 'yd:' + u, list: null }; // 分享接口加密, 只排序不拆
+  return null;
+}
+const listCache = new Map();
+async function listShareCached(share) {
+  const hit = listCache.get(share.key);
+  if (hit && Date.now() - hit.at < 600000) return hit.map;
+  const map = await share.list();
+  listCache.set(share.key, { at: Date.now(), map });
+  return map;
+}
+
+// ---------- 排序 + 拆分 ----------
+function sortEps(eps) {
+  try {
+    const T = globalThis.__GDRILE283_TEST;
+    if (T && T.sortGroup) return T.sortGroup(eps.join('#')).url.split('#').filter(Boolean);
+  } catch (e) {}
+  return eps;
+}
+function subNames(folders) {
+  // 剥共同父路径 (根目录 '' 不参与), 根目录=正片
+  const nonRoot = folders.filter(Boolean);
+  const segList = nonRoot.map((p) => p.split('/'));
+  let common = 0;
+  if (segList.length > 1 && segList.every((s) => s.length > 1)) {
+    for (;;) {
+      const seg = segList[0][common];
+      if (seg == null || segList.some((s) => s.length <= common + 1 || s[common] !== seg)) break;
+      common++;
+    }
+  }
+  const out = new Map();
+  folders.forEach((p) => {
+    if (!p) { out.set(p, '正片'); return; }
+    const rest = p.split('/').slice(common).map(safeName).filter(Boolean);
+    out.set(p, rest.length ? rest.join('·') : '正片');
+  });
+  return out;
+}
+// eps 匹配文件夹: 集 id 含 fileId, 或集名以文件名为前缀
+function epFolder(ep, fileFolder) {
+  const idx = ep.indexOf('$');
+  const name = idx >= 0 ? ep.slice(0, idx) : ep;
+  const id = idx >= 0 ? ep.slice(idx + 1) : '';
+  for (const [fileId, info] of fileFolder) {
+    if (fileId && id.includes(fileId)) return info.folder;
+  }
+  for (const info of fileFolder.values()) {
+    const base = safeName(info.name.replace(/\.[^.]+$/, ''));
+    if (base && (name === base || name.startsWith(base + ' ') || name.startsWith(base + '['))) return info.folder;
+  }
+  return null;
+}
+function splitGroupByFolders(from, eps, fileFolder) {
+  const mine = [];
+  const other = [];
+  for (const e of eps) {
+    const folder = epFolder(e, fileFolder);
+    if (folder != null) mine.push({ e, folder });
+    else other.push(e);
+  }
+  if (!mine.length) return null;
+  const folders = [...new Set(mine.map((x) => x.folder))];
+  if (folders.length < 2) return null;
+  const names = subNames(folders);
+  const byFolder = new Map();
+  for (const x of mine) {
+    if (!byFolder.has(x.folder)) byFolder.set(x.folder, []);
+    byFolder.get(x.folder).push(x.e);
+  }
+  const base = S(from).split('·')[0];
+  const out = [];
+  if (other.length) out.push({ from, eps: sortEps(other) });
+  const ordered = [...byFolder.keys()].sort((a, b) => (names.get(a) === '正片' ? -1 : names.get(b) === '正片' ? 1 : naturalCmp(names.get(a), names.get(b))));
+  for (const f of ordered) out.push({ from: base + '·' + names.get(f), eps: sortEps(byFolder.get(f)) });
+  return out;
+}
+async function organizeFromsUrls(fromsStr, urlsStr, links) {
+  let froms = S(fromsStr).split('$$$');
+  let groups = S(urlsStr).split('$$$').map((g) => g.split('#').filter(Boolean));
+  if (froms.length !== groups.length || !S(fromsStr)) return { froms: fromsStr, urls: urlsStr, changed: false };
+  let changed = false;
+  // 拆分 (逐分享)
+  const shares = [];
+  for (const l of links || []) {
+    const u = S(typeof l === 'string' ? l : (l && (l.url || l.link || l.href))).trim();
+    const share = u && parseShare(u);
+    if (share && share.list && !shares.some((x) => x.key === share.key)) shares.push(share);
+  }
+  for (const share of shares) {
+    let fileFolder;
+    try { fileFolder = await listShareCached(share); }
+    catch (e) { warn('list share fail, sort only', share.pan, e && e.message); continue; }
+    if (!fileFolder || fileFolder.size < 2) continue;
+    const folders = [...new Set([...fileFolder.values()].map((x) => x.folder))];
+    if (folders.length < 2) continue;
+    const nextFroms = [];
+    const nextGroups = [];
+    let splitHere = 0;
+    froms.forEach((from, i) => {
+      if (!S(from).startsWith(share.pan)) { nextFroms.push(from); nextGroups.push(groups[i]); return; }
+      const parts = splitGroupByFolders(from, groups[i], fileFolder);
+      if (parts) { splitHere++; for (const p of parts) { nextFroms.push(p.from); nextGroups.push(p.eps); } }
+      else { nextFroms.push(from); nextGroups.push(groups[i]); }
+    });
+    if (splitHere) {
+      froms = nextFroms; groups = nextGroups; changed = true;
+      log('sublines split', share.pan, 'groups=' + splitHere, 'from=' + froms.join('$$$'));
+    }
+  }
+  // 排序 (全部组)
+  groups = groups.map((g) => {
+    const sorted = sortEps(g);
+    if (sorted.join('#') !== g.join('#')) changed = true;
+    return sorted;
+  });
+  return { froms: froms.join('$$$'), urls: groups.map((g) => g.join('#')).join('$$$'), changed };
+}
+
+// ---------- 关时还原记录 ----------
+const originals = new Map(); // epIdSetKey -> {froms, urls, at}
+function epIdSetKey(urlsStr) {
+  const ids = [];
+  for (const g of S(urlsStr).split('$$$')) for (const e of g.split('#').filter(Boolean)) {
+    const i = e.indexOf('$');
+    ids.push(i >= 0 ? e.slice(i + 1) : e);
+  }
+  return ids.sort().join('|');
+}
+function recordOriginal(froms, urls) {
+  try {
+    if (!froms || !urls) return;
+    originals.set(epIdSetKey(urls), { froms, urls, at: Date.now() });
+    if (originals.size > 200) {
+      const oldest = [...originals.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (oldest) originals.delete(oldest[0]);
+    }
+  } catch (e) {}
+}
+
+// ---------- dr 钩子 ----------
+async function drWrap(innerDr, t, e, f) {
+  const r = await innerDr(t, e, f);
+  try {
+    if (!r || typeof r.froms !== 'string' || typeof r.urls !== 'string' || !r.froms) return r;
+    const server = (e && e.server) || (capturedDb ? { db: capturedDb } : null);
+    const on = await switchOn(server);
+    recordOriginal(r.froms, r.urls); // 开关两态都记, 关时按集 id 还原
+    if (!on) return r;
+    const links = Array.isArray(t) ? t : [t];
+    const out = await organizeFromsUrls(r.froms, r.urls, links);
+    if (out.changed) {
+      const res = Object.assign({}, r, { froms: out.froms, urls: out.urls });
+      if (typeof r.originalUrls === 'string' && r.originalUrls) {
+        const o2 = await organizeFromsUrls(r.froms, r.originalUrls, links);
+        if (o2.changed) res.originalUrls = o2.urls;
+      }
+      log('dr organized from=' + out.froms);
+      return res;
+    }
+  } catch (err) { warn('dr organize fail, original kept', err && err.message); }
+  return r;
+}
+try {
+  if (typeof dr === 'function') {
+    const innerDr = dr;
+    dr = function (t, e, f) { return drWrap(innerDr, t, e, f); };
+    log('dr wrapped ep-organize286');
+  } else warn('dr not function, organize skipped');
+} catch (e) { warn('wrap dr fail', e && e.message); }
+
+// ---------- HTTP 层: detail 纯名/还原, play flag 还原 ----------
+const flagMap = new Map(); // pureFlag -> 盘 flag (最近一次)
+const flagEntries = []; // {pure, base, ids:Set} 按集 id 精确还原, 防多盘同纯名串线
+const PAN_SUB = /^(光鸭无限|百度无限|夸克无限|UC无限|天翼无限|移动无限|光鸭|百度|夸克|UC|天翼|移动)·(.+)$/;
+function purifyVod(vod) {
+  if (!vod || !vod.vod_play_from || !vod.vod_play_url) return false;
+  const froms = S(vod.vod_play_from).split('$$$');
+  const groups = S(vod.vod_play_url).split('$$$');
+  if (froms.length !== groups.length) return false;
+  if (!froms.some((x) => PAN_SUB.test(x))) return false;
+  const outFroms = [];
+  const outGroups = [];
+  const seen = new Map();
+  let changed = false;
+  froms.forEach((from, i) => {
+    const m = PAN_SUB.exec(from);
+    if (!m) { outFroms.push(from); outGroups.push(groups[i]); return; }
+    changed = true;
+    const base = m[1];
+    let pure = m[2];
+    const epsKey = groups[i].split('#').map((x) => x.slice(x.indexOf('$') + 1)).sort().join('|');
+    if (!seen.has(pure)) seen.set(pure, new Set());
+    if (seen.get(pure).has(epsKey)) { log('dedupe identical subline', vod.vod_name || vod.vod_id, from); return; }
+    seen.get(pure).add(epsKey);
+    while (outFroms.includes(pure)) pure += ZW;
+    flagMap.set(pure, base);
+    flagEntries.push({ pure, base, ids: new Set(groups[i].split('#').map((x) => x.slice(x.indexOf('$') + 1))) });
+    if (flagEntries.length > 500) flagEntries.splice(0, flagEntries.length - 500);
+    outFroms.push(pure);
+    outGroups.push(groups[i]);
+  });
+  if (changed) {
+    vod.vod_play_from = outFroms.join('$$$');
+    vod.vod_play_url = outGroups.join('$$$');
+    log('pure lines', vod.vod_name || vod.vod_id, 'from=' + outFroms.map((x) => x.replace(/\u200b/g, '')).join('$$$'));
+  }
+  return changed;
+}
+function processDetail(json, on) {
+  if (!json || !Array.isArray(json.list)) return json;
+  for (const vod of json.list) {
+    try {
+      if (!vod || !vod.vod_play_from || !vod.vod_play_url) continue;
+      if (on) purifyVod(vod);
+      else {
+        const hit = originals.get(epIdSetKey(vod.vod_play_url));
+        if (hit) {
+          vod.vod_play_from = hit.froms;
+          vod.vod_play_url = hit.urls;
+          log('detail restored original (switch off)', vod.vod_name || vod.vod_id, 'from=' + hit.froms);
+        } else {
+          // 无原始记录 (冷启动直接关): 纯名子线合并回盘线, 不拆分
+          const froms = S(vod.vod_play_from).split('$$$');
+          const groups = S(vod.vod_play_url).split('$$$');
+          const PAN = /^(光鸭无限|百度无限|夸克无限|UC无限|天翼无限|移动无限|光鸭|百度|夸克|UC|天翼|移动|阿里|115|123|迅雷)/;
+          if (froms.length === groups.length && froms.some((x) => !PAN.test(x))) {
+            const outFroms = [], outGroups = [], merged = new Map();
+            froms.forEach((from, i) => {
+              if (PAN.test(from)) { outFroms.push(from); outGroups.push(groups[i]); return; }
+              const base = (flagEntries.find((x) => x.pure === from && groups[i].split('#').some((e) => x.ids.has(e.slice(e.indexOf('$') + 1)))) || {}).base || (/^\d+_[A-Za-z0-9_-]+\*/.test(S(groups[i]).split('#')[0].split('$')[1] || '') ? '光鸭' : flagMap.get(from)) || (/^\d+_[A-Za-z0-9_-]+\*/.test(S(groups[i]).split('#')[0].split('$')[1] || '') ? '光鸭' : from);
+              if (!merged.has(base)) { merged.set(base, []); outFroms.push(base); outGroups.push(''); }
+              merged.get(base).push(groups[i]);
+            });
+            outFroms.forEach((from, i) => { if (merged.has(from)) outGroups[i] = merged.get(from).join('#'); });
+            vod.vod_play_from = outFroms.join('$$$');
+            vod.vod_play_url = outGroups.join('$$$');
+            log('detail merged sublines (switch off, no original)', vod.vod_name || vod.vod_id, 'from=' + vod.vod_play_from);
+          }
+        }
+      }
+    } catch (e) { warn('detail process fail', vod && (vod.vod_name || vod.vod_id), e && e.message); }
+  }
+  return json;
+}
+function rewritePlayBody(body) {
+  try {
+    const flag = S(body && body.flag);
+    if (!flag || PAN_SUB.test(flag)) return body;
+    const hit = [...flagEntries].reverse().find((x) => x.pure === flag && x.ids.has(S(body.id)));
+    const base = hit ? hit.base : flagMap.get(flag);
+    if (base) {
+      log('play flag rewrite', JSON.stringify(flag.replace(/\u200b/g, '')), '->', base);
+      body.flag = base;
+    }
+  } catch (e) { warn('play rewrite fail', e && e.message); }
+  return body;
+}
+function httpIntercept(handler) {
+  return function (req, res) {
+    try {
+      const u = new URL(req.url || '/', 'http://x');
+      const m = u.pathname.match(/^\/spider\/([^/]+)\/3\/(play|detail)$/);
+      if (!m || req.method !== 'POST') return handler(req, res);
+      const action = m[2];
+      const chunks = [];
+      req.on('data', function (c) { chunks.push(c); });
+      req.on('end', function () {
+        let raw = Buffer.concat(chunks);
+        if (action === 'play') {
+          try {
+            const body = JSON.parse(raw.toString('utf8') || '{}');
+            const before = S(body.flag);
+            rewritePlayBody(body);
+            if (S(body.flag) !== before) raw = Buffer.from(JSON.stringify(body));
+          } catch (e) {}
+          const { Readable } = require('node:stream');
+          const fakeReq = Readable.from(raw.length ? [raw] : []);
+          fakeReq.headers = Object.assign({}, req.headers, { 'content-length': String(raw.length) });
+          fakeReq.method = req.method; fakeReq.url = req.url;
+          fakeReq.httpVersion = req.httpVersion; fakeReq.socket = req.socket; fakeReq.connection = req.connection;
+          return handler(fakeReq, res);
+        }
+        const { Readable } = require('node:stream');
+        const fakeReq = Readable.from(raw.length ? [raw] : []);
+        fakeReq.headers = req.headers; fakeReq.method = req.method; fakeReq.url = req.url;
+        fakeReq.httpVersion = req.httpVersion; fakeReq.socket = req.socket; fakeReq.connection = req.connection;
+        const out = [];
+        const origEnd = res.end.bind(res), origHead = res.writeHead.bind(res);
+        let status = 200, headers = {};
+        res.writeHead = function (code, h) { status = code; if (h) headers = Object.assign(headers, h); return res; };
+        res.write = function (c) { if (c) out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; };
+        res.end = function (c) {
+          if (c && typeof c !== 'function') out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+          const text = Buffer.concat(out).toString('utf8');
+          const finish = function (finalText) {
+            const h = Object.assign({}, headers);
+            delete h['content-length']; delete h['Content-Length'];
+            origHead(status, h);
+            origEnd(finalText);
+          };
+          let json = null;
+          try { json = JSON.parse(text); } catch (e) {}
+          if (!json || typeof json !== 'object') return finish(text);
+          switchOn(capturedDb ? { db: capturedDb } : null)
+            .then(function (on) { return finish(JSON.stringify(processDetail(json, on))); })
+            .catch(function () { finish(text); });
+        };
+        handler(fakeReq, res);
+      });
+      return;
+    } catch (e) { warn('httpIntercept fail', e && e.message); return handler(req, res); }
+  };
+}
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      try { const ctx = arguments[0]; if (ctx && ctx.db) capturedDb = ctx.db; } catch (e) {}
+      return origBr.apply(null, arguments);
+    };
+    log('$Br wrapped for db capture eporg286');
+  }
+  if (typeof globalThis.catServerFactory === 'function') {
+    const origFactory = globalThis.catServerFactory;
+    globalThis.catServerFactory = function (handler) { return origFactory(httpIntercept(handler)); };
+    log('catServerFactory wrapped ep-organize286');
+  } else warn('catServerFactory not found, http intercept skipped');
+} catch (e) { warn('wrap intercept fail', e && e.message); }
+
+globalThis.__EPORG286_TEST = { SEG, switchOn, parseShare, listQuarkLike, listBaidu, listTianyi, splitGroupByFolders, organizeFromsUrls, purifyVod, processDetail, rewritePlayBody, recordOriginal, originals, flagMap, setDb: (db) => { capturedDb = db; } };
+log('loaded', SEG, 'patch applied');
+})();
+// ===== end ep-organize-v286 =====
+
+
+// ===== pan-rows-v290 (appended segment, baseline v286, = v289 + 第一排变体) =====
+// v290 (Kimura 2026-12-22 11:03 修正): 第一排还和以前一样按原网盘线名
+// 变体分开显示 (夸克/夸克免登/百度/百度无限/光鸭/光鸭无限/UC/UC免登/
+// 夸克-2 等各自一条), 不再合并成单个网盘名; 同变体多子线路合并,
+// 集数并集, 点集第二排仍子线路纯名; 无子线路变体单候选直接播。
+// 变体名归一去括号 (百度(无限)/百度（无限）/百度无限 -> 百度无限,
+// 夸克(免登) -> 夸克免登), 候选 flag 仍原 flag 分发不动。
+// v289: 第二排条目去网盘前缀纯线路名 (夸克·4K -> 4K), 同名撞名加
+// 序号不丢线; 画质排标题「画质」壳子写死, play 协议无 label/title
+// 字段, 仍附 qualityTitle/label/title='线路' 试探字段 (开源后改壳子)。
+// 「全站网盘画质选择」开关 (Kimura 2026-12-22 10:37 定, 从 v286 更新
+// 不带 v287 分组): 配置页「剧集整理线路分发」正下方加开关, 默认开,
+// 旁边可选原画/代理/自动 (默认自动: 两条地址短超时探活竞速选快且通, 同盘偏好缓存10分钟)。两开关都开: 详情第一排网盘变体名
+// (同变体多子线路合并一排), 集数排为该变体各子线路集数并集升序;
+// 点集数后第二排借画质排位置显示线路名 (子文件夹纯名), 点线路即播,
+// 画质固定所选原画/代理不出画质档。原理: detail 把候选线路编码进集
+// id (ep288.+base64url), play 时逐候选走原 handler 取链, 按所选画质
+// 挑一档, 组 [线路名, 地址, ...] 成对数组返回 (宿主画质排渲染)。
+// 单候选集返回字符串地址不出现假第二排; 某线路缺该集就不进候选。
+// 画质关: 恢复画质排自选, 线路形态按剧集整理开关 (v286 原样)。
+// 画质开+整理关: 线路原样, play 固定所选画质不出画质排。
+// 两开关都关: 与 v285 之前完全一样。旧缓存 flag (纯名/盘·子夹) 不
+// 拦截或照 v285/v286 还原。开关存 db /pan_quality_setting。
+// 整段可删回滚 v286。日志 [panrows290]。
+;(() => {
+'use strict';
+if (globalThis.__PAN_ROWS_V290) return;
+globalThis.__PAN_ROWS_V290 = true;
+const SEG = 'pan-rows-v290';
+function log(...a) { try { console.log('[panrows290] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[panrows290] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const ZW = '\u200b';
+const PAN_RE = /^(光鸭|百度|夸克|UC|天翼|移动|阿里|115|123|迅雷)/;
+const GY_ID = /^\d+_[A-Za-z0-9_-]+\*/;
+const naturalCmp = (a, b) => S(a).localeCompare(S(b), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+
+// ---------- 开关: db /pan_quality_setting, 未设置默认开+原画 ----------
+let capturedDb = null;
+globalThis.__PANQ = { on: true, quality: 'auto' };
+async function qualitySetting() {
+  try {
+    if (capturedDb) {
+      const o = await capturedDb.getObjectDefault('/pan_quality_setting', {});
+      const on = !(o && o.on === false);
+      const quality = o && (o.quality === 'original' || o.quality === 'proxy') ? o.quality : 'auto';
+      globalThis.__PANQ = { on, quality };
+    }
+  } catch (e) {}
+  return globalThis.__PANQ;
+}
+async function organizeOn() {
+  try {
+    const T = globalThis.__EPORG286_TEST;
+    if (T && T.switchOn) return await T.switchOn(capturedDb ? { db: capturedDb } : null);
+  } catch (e) {}
+  return globalThis.__EPORG_ON !== false;
+}
+try {
+  if (typeof wlt === 'function') {
+    const _wlt = wlt;
+    wlt = async function (t) {
+      await _wlt(t);
+      t.get('/pan-quality-setting', async function (e, r) {
+        if (e.server && e.server.db) capturedDb = e.server.db;
+        const q = await qualitySetting();
+        r.send({ code: 0, data: { panQuality: q.on, quality: q.quality } });
+      });
+      t.put('/pan-quality-setting', async function (e, r) {
+        const on = !(e.body && e.body.panQuality === false);
+        const quality = e.body && (e.body.quality === 'original' || e.body.quality === 'proxy') ? e.body.quality : 'auto';
+        try {
+          await e.server.db.push('/pan_quality_setting/on', on);
+          await e.server.db.push('/pan_quality_setting/quality', quality);
+        } catch (_) {}
+        globalThis.__PANQ = { on, quality };
+        log('全站网盘画质选择开关 ->', on ? '开' : '关', quality === 'proxy' ? '代理' : quality === 'original' ? '原画' : '自动');
+        r.send({ code: 0, data: { panQuality: on, quality } });
+      });
+      log('pan-quality-setting routes mounted');
+    };
+  } else log('wlt not function, pan-quality routes skipped');
+} catch (e) { log('mount pan-quality fail', e && e.message); }
+
+// ---------- 前端: 剧集整理行正下方加同款行 (文案|原画/代理|开关) ----------
+try {
+  let wb = globalThis.websiteBundle;
+  if (typeof wb === 'string' && wb.indexOf('QltSw') < 0) {
+    const anchor = 'n.default.createElement(EpOrgSw,null))}';
+    const comp = 'function QltSw(){var sOn=n.default.useState(null),on=sOn[0],setOn=sOn[1];var sQ=n.default.useState("auto"),q=sQ[0],setQ=sQ[1];'
+      + 'n.default.useEffect(function(){fetch("/website/guangyapan/pan-quality-setting").then(function(r){return r.json()}).then(function(j){setOn(!(j&&j.data&&j.data.panQuality===false));if(j&&j.data&&(j.data.quality==="original"||j.data.quality==="proxy"))setQ(j.data.quality)}).catch(function(){setOn(true)});},[]);'
+      + 'var save=function(no,nq){fetch("/website/guangyapan/pan-quality-setting",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({panQuality:!!no,quality:nq})}).catch(function(){})};'
+      + 'var tg=function(v){setOn(!!v);save(!!v,q)};'
+      + 'var tq=function(){var nq=q==="auto"?"original":q==="original"?"proxy":"auto";setQ(nq);save(on!==false,nq)};'
+      + 'return n.default.createElement("div",{className:"pan-display-setting-row"},n.default.createElement("label",{htmlFor:"pan-quality"},"全站网盘画质选择"),n.default.createElement(s.Switch,{id:"pan-quality",checked:on!==false,loading:on===null,disabled:on===null,onChange:tg}),n.default.createElement(s.Button,{size:"small",disabled:on!==true,onClick:tq},q==="proxy"?"代理":q==="original"?"原画":"自动"))}';
+    if (wb.indexOf(anchor) >= 0 && wb.indexOf('function panAdv()') >= 0) {
+      // QltSw 必须是 EpOrgSw 的兄弟行, 不能塞进已有 grid (v286 教训)
+      wb = wb.replace(anchor, 'n.default.createElement(EpOrgSw,null),n.default.createElement(QltSw,null))}');
+      wb = wb.replace('function panAdv()', comp + 'function panAdv()');
+      new Function(wb);
+      globalThis.websiteBundle = wb;
+      log('website patch applied: QltSw switch under EpOrgSw, bundle bytes=' + wb.length);
+    } else log('website anchor not found, QltSw UI skipped');
+  }
+} catch (e) { log('website patch fail, original kept', e && e.message); }
+
+// ---------- detail: 同变体合并一排, 集数并集 ----------
+function epNumOf(name) {
+  try {
+    const T = globalThis.__GDRILE283_TEST;
+    if (T && T.epKey) {
+      const k = T.epKey(name);
+      if (k != null) return k >= 10000 ? k % 10000 : k; // S00E01/S01E01 同为第1集并集
+    }
+  } catch (e) {}
+  return null;
+}
+function pureLabel(clean, pan) {
+  // 去网盘前缀: 夸克·4K -> 4K; 百度（无限）-> 正片; 夸克-2 -> 2; 夸克（免登）-> 免登
+  let t = S(clean).trim();
+  const esc = S(pan).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  t = t.replace(new RegExp('^' + esc + '(?:无限)?'), '');
+  t = t.replace(/^[\s·・\-—_|:：/]+/, '').replace(/^[（(]([^）)]*)[）)]/, '$1').replace(/^[\s·・\-—_|:：/]+/, '').trim();
+  if (!t || t === '无限') return '正片';
+  if (/^\d+$/.test(t)) return '线路' + t;
+  return t;
+}
+const VARIANT_RE = /^(光鸭|百度|夸克|UC|天翼|移动|阿里|115|123|迅雷)(\(无限\)|（无限）|无限|\(免登\)|（免登）|免登|-\d+)?(?:·(.+))?$/;
+function variantOf(name) {
+  // 原变体名归一: 百度(无限)/百度（无限）/百度无限 -> 百度无限; 夸克(免登) -> 夸克免登
+  const m = VARIANT_RE.exec(S(name).replace(/\u200b/g, '').trim());
+  if (!m || m[3]) return null;
+  const suffix = S(m[2]).replace(/[()（）]/g, '');
+  return { pan: m[1], variant: m[1] + suffix };
+}
+function classifyLine(from, group) {
+  const clean = S(from).replace(/\u200b/g, '');
+  const m286 = globalThis.__EPORG286_TEST && globalThis.__EPORG286_TEST.flagMap;
+  const m285 = globalThis.__GDRILE285_TEST && globalThis.__GDRILE285_TEST.flagMap;
+  const base = (m286 && m286.get(from)) || (m285 && m285.get(from));
+  if (base) {
+    const v = variantOf(base) || { pan: S(base).replace(/无限$/, ''), variant: S(base) };
+    return { pan: v.pan, variant: v.variant, label: pureLabel(clean, v.pan), flag: base };
+  }
+  const m = VARIANT_RE.exec(clean.trim());
+  if (m) {
+    const suffix = S(m[2]).replace(/[()（）]/g, '');
+    const sub = S(m[3]).trim();
+    return { pan: m[1], variant: m[1] + suffix, label: sub ? pureLabel(sub, m[1]) : '正片', flag: from };
+  }
+  if (PAN_RE.test(clean)) {
+    // 光鸭云磁/115to123 等整名变体: 第一排照原名, 无子线路直接播
+    const pan = PAN_RE.exec(clean)[1];
+    return { pan, variant: clean.trim(), label: '正片', flag: from };
+  }
+  const firstId = S(group).split('#')[0].split('$').slice(1).join('$');
+  if (GY_ID.test(firstId)) return { pan: '光鸭', variant: '光鸭', label: pureLabel(clean, '光鸭'), flag: '光鸭' };
+  return null;
+}
+function encodeEp(candidates) {
+  return 'ep288.' + Buffer.from(JSON.stringify({ c: candidates.map((x) => [x.label, x.flag, x.id]) }), 'utf8').toString('base64url');
+}
+function decodeEp(id) {
+  try {
+    if (!S(id).startsWith('ep288.')) return null;
+    const j = JSON.parse(Buffer.from(S(id).slice(6), 'base64url').toString('utf8'));
+    if (!j || !Array.isArray(j.c) || !j.c.length) return null;
+    return j.c.map((x) => ({ label: S(x[0]), flag: S(x[1]), id: S(x[2]) })).filter((x) => x.flag && x.id);
+  } catch (e) { return null; }
+}
+function panRowsVod(vod) {
+  if (!vod || !vod.vod_play_from || !vod.vod_play_url) return false;
+  const froms = S(vod.vod_play_from).split('$$$');
+  const groups = S(vod.vod_play_url).split('$$$');
+  if (froms.length !== groups.length) return false;
+  const lines = froms.map((from, i) => ({ from, group: groups[i], cls: classifyLine(from, groups[i]) }));
+  if (!lines.some((x) => x.cls)) return false;
+  const panBuckets = new Map(); // variant -> Map epKey -> {name,num,order,candidates}
+  for (const line of lines) {
+    if (!line.cls) continue;
+    if (!panBuckets.has(line.cls.variant)) panBuckets.set(line.cls.variant, new Map());
+    const bucket = panBuckets.get(line.cls.variant);
+    for (const ep of S(line.group).split('#').filter(Boolean)) {
+      const idx = ep.indexOf('$');
+      const name = idx >= 0 ? ep.slice(0, idx) : ep;
+      const id = idx >= 0 ? ep.slice(idx + 1) : '';
+      if (!id) continue;
+      const num = epNumOf(name);
+      const key = num != null ? 'n' + num : 't' + S(name).replace(/\s+/g, '').toLowerCase();
+      if (!bucket.has(key)) bucket.set(key, { name, num, order: bucket.size, candidates: [] });
+      const slot = bucket.get(key);
+      if (slot.candidates.some((c) => c.label === line.cls.label && c.id === id)) continue;
+      let label = line.cls.label;
+      if (slot.candidates.some((c) => c.label === label)) {
+        const sm = /[Ss](\d{1,2})[ ._-]*[Ee]\d{1,4}/.exec(name);
+        const seasoned = label + (sm ? ' S' + sm[1].padStart(2, '0') : '');
+        if (seasoned !== label && !slot.candidates.some((c) => c.label === seasoned)) label = seasoned;
+        else { let n = 2; while (slot.candidates.some((c) => c.label === label + '·' + n)) n++; label = label + '·' + n; }
+      }
+      slot.candidates.push({ label, flag: line.cls.flag, id });
+    }
+  }
+  const outFroms = [];
+  const outGroups = [];
+  const emitted = new Set();
+  for (const line of lines) {
+    if (!line.cls) { outFroms.push(line.from); outGroups.push(line.group); continue; }
+    const variant = line.cls.variant;
+    if (emitted.has(variant)) continue;
+    emitted.add(variant);
+    const slots = [...panBuckets.get(variant).values()].sort((a, b) => {
+      if (a.num != null && b.num != null) return a.num - b.num || a.order - b.order;
+      if (a.num != null) return -1;
+      if (b.num != null) return 1;
+      return naturalCmp(a.name, b.name) || a.order - b.order;
+    });
+    outFroms.push(variant);
+    outGroups.push(slots.map((slot) => S(slot.name).replace(/\$/g, ' ').replace(/#/g, ' ') + '$' + encodeEp(slot.candidates)).join('#'));
+  }
+  vod.vod_play_from = outFroms.join('$$$');
+  vod.vod_play_url = outGroups.join('$$$');
+  log('pan rows', vod.vod_name || vod.vod_id, 'from=' + outFroms.join('$$$'),
+    'eps=' + outGroups.map((g) => g.split('#').filter(Boolean).length).join(','));
+  return true;
+}
+function processDetail(json) {
+  if (!json || !Array.isArray(json.list)) return json;
+  for (const vod of json.list) {
+    try { panRowsVod(vod); } catch (e) { warn('pan rows fail', vod && (vod.vod_name || vod.vod_id), e && e.message); }
+  }
+  return json;
+}
+
+// ---------- play: 逐候选取链, 固定画质, 组第二排 ----------
+function pairsOf(result) {
+  if (!result || typeof result !== 'object') return [];
+  if (Array.isArray(result.url)) {
+    const pairs = [];
+    for (let i = 0; i + 1 < result.url.length; i += 2) {
+      if (S(result.url[i + 1])) pairs.push({ label: S(result.url[i]), url: S(result.url[i + 1]) });
+    }
+    if (pairs.length) return pairs;
+  }
+  if (Array.isArray(result.urls)) {
+    const pairs = result.urls.filter((x) => x && S(x.url)).map((x) => ({ label: S(x.name || x.label), url: S(x.url) }));
+    if (pairs.length) return pairs;
+  }
+  if (typeof result.url === 'string' && result.url) return [{ label: '', url: result.url }];
+  return [];
+}
+const isLocalUrl = (u) => /^(?:https?:\/\/)?(?:127\.0\.0\.1|localhost|192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(S(u)) || S(u).startsWith('/');
+function pickQuality(result, quality) {
+  const pairs = pairsOf(result);
+  if (!pairs.length) return null;
+  if (pairs.length === 1) return pairs[0].url;
+  if (quality === 'proxy') {
+    const hit = pairs.find((p) => /代理|加速|泵/.test(p.label)) || pairs.find((p) => isLocalUrl(p.url));
+    return (hit || pairs[0]).url;
+  }
+  const hit = pairs.find((p) => /直链/.test(p.label))
+    || pairs.find((p) => /原画/.test(p.label) && !isLocalUrl(p.url))
+    || pairs.find((p) => !isLocalUrl(p.url));
+  return (hit || pairs[0]).url;
+}
+const autoPrefCache = new Map(); // pan -> {quality, at}
+function classifyPairs(pairs) {
+  const proxy = pairs.find((p) => /代理|加速|泵/.test(p.label)) || pairs.find((p) => isLocalUrl(p.url)) || pairs[0];
+  const original = pairs.find((p) => /直链/.test(p.label))
+    || pairs.find((p) => /原画/.test(p.label))
+    || pairs.find((p) => !isLocalUrl(p.url)) || pairs[0];
+  return { proxy, original };
+}
+async function probeUrl(url, headers) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const t0 = Date.now();
+  try {
+    const res = await fetch(url, { headers: Object.assign({}, headers || {}, { Range: 'bytes=0-65535' }), signal: ctrl.signal, redirect: 'follow' });
+    const ttfb = Date.now() - t0;
+    try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (e) {}
+    return { ok: res.status === 200 || res.status === 206, status: res.status, ttfb };
+  } catch (e) {
+    return { ok: false, status: 0, ttfb: Date.now() - t0, err: e && e.message };
+  } finally { clearTimeout(timer); }
+}
+async function pickQualityAsync(result, quality, panKey) {
+  const pairs = pairsOf(result);
+  if (!pairs.length) return null;
+  if (quality !== 'auto' || pairs.length === 1) return pickQuality(result, quality);
+  const { proxy, original } = classifyPairs(pairs);
+  if (!proxy || !original || proxy.url === original.url) return (original || proxy || pairs[0]).url;
+  const key = S(panKey || 'pan');
+  const cached = autoPrefCache.get(key);
+  if (cached && Date.now() - cached.at < 600000) {
+    log('auto quality cache', key, cached.quality);
+    return cached.quality === 'proxy' ? proxy.url : original.url;
+  }
+  const headers = (result && (result.header || result.headers)) || {};
+  // 竞速: 两条并发探活, 先通的若另一条 400ms 内没回就直接选先通的, 不拖起播
+  const probes = [
+    probeUrl(proxy.url, headers).then((r) => Object.assign({ quality: 'proxy', url: proxy.url }, r)),
+    probeUrl(original.url, headers).then((r) => Object.assign({ quality: 'original', url: original.url }, r)),
+  ];
+  const results = await new Promise((resolve) => {
+    const got = [];
+    let timer = null;
+    const done = () => { if (timer) clearTimeout(timer); resolve(got); };
+    probes.forEach((pr) => pr.then((r) => {
+      got.push(r);
+      if (got.length === 2) return done();
+      if (r.ok && !timer) timer = setTimeout(done, 400);
+    }));
+    setTimeout(done, 2600);
+  });
+  const ok = results.filter((r) => r.ok).sort((a, b) => a.ttfb - b.ttfb);
+  const chosen = ok[0] || null;
+  log('auto quality probe', key, results.map((r) => r.quality + ':' + (r.ok ? r.ttfb + 'ms' : 'fail' + r.status)).join(','),
+    '->', chosen ? chosen.quality : 'fallback original');
+  if (!chosen) return original.url;
+  autoPrefCache.set(key, { quality: chosen.quality, at: Date.now() });
+  return chosen.url;
+}
+function invokeInner(handler, req, body) {
+  // 走本机真实 HTTP 回环 (fake res 会打坏 fastify), 带防递归头跳过本段拦截
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const http = require('node:http');
+      const host = S(req.headers && req.headers.host) || '127.0.0.1:36987';
+      const raw = Buffer.from(JSON.stringify(body));
+      const headers = Object.assign({}, req.headers, {
+        'content-type': 'application/json',
+        'content-length': String(raw.length),
+        'x-panrows290-inner': '1',
+      });
+      delete headers['accept-encoding'];
+      const rq = http.request({ host: host.split(':')[0], port: Number(host.split(':')[1]) || 36987, path: req.url, method: 'POST', headers, timeout: 55000 }, (resp) => {
+        const chunks = [];
+        resp.on('data', (c) => chunks.push(c));
+        resp.on('end', () => {
+          let json = null;
+          try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) {}
+          finish(json);
+        });
+      });
+      rq.on('timeout', () => { rq.destroy(); finish(null); });
+      rq.on('error', () => finish(null));
+      rq.end(raw);
+    } catch (e) { finish(null); }
+  });
+}
+function sendJson(res, obj) {
+  const text = JSON.stringify(obj);
+  try { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); } catch (e) {}
+  res.end(text);
+}
+async function handlePlay(handler, req, res, body) {
+  const q = await qualitySetting();
+  const candidates = decodeEp(body && body.id);
+  if (candidates && candidates.length) {
+    const results = await Promise.all(candidates.map(async (c) => {
+      const r = await invokeInner(handler, req, Object.assign({}, body, { flag: c.flag, id: c.id }));
+      const url = r && await pickQualityAsync(r, q.quality, c.flag);
+      return { label: c.label, flag: c.flag, result: r, url };
+    }));
+    const ok = results.filter((x) => x.url);
+    log('play pan-row candidates', results.map((x) => x.label + ':' + (x.url ? 'ok' : 'fail')).join(','),
+      'quality=' + q.quality);
+    if (ok.length === 1) {
+      const base = Object.assign({}, ok[0].result, { parse: 0, url: ok[0].url });
+      delete base.urls;
+      return sendJson(res, base);
+    }
+    if (ok.length > 1) {
+      const pairs = [];
+      for (const x of ok) pairs.push(x.label, x.url);
+      const base = Object.assign({}, ok[0].result, { parse: 0, url: pairs, qualityTitle: '线路', label: '线路', title: '线路' });
+      base.extra = Object.assign({}, base.extra || {}, { qualityTitle: '线路', label: '线路' });
+      delete base.urls;
+      return sendJson(res, base);
+    }
+    const first = results.find((x) => x.result) || {};
+    return sendJson(res, first.result || { parse: 0, url: '', msg: '播放地址获取失败' });
+  }
+  // 画质开 + 普通网盘线: 固定所选画质, 不出画质排
+  if (q.on) {
+    const flag = S(body && body.flag);
+    const m286 = globalThis.__EPORG286_TEST && globalThis.__EPORG286_TEST.flagMap;
+    const m285 = globalThis.__GDRILE285_TEST && globalThis.__GDRILE285_TEST.flagMap;
+    const isPan = PAN_RE.test(flag) || (m286 && m286.has(flag)) || (m285 && m285.has(flag));
+    if (isPan) {
+      const r = await invokeInner(handler, req, body);
+      if (r && typeof r === 'object') {
+        const url = await pickQualityAsync(r, q.quality, flag);
+        if (url && (Array.isArray(r.url) || Array.isArray(r.urls))) {
+          const base = Object.assign({}, r, { url });
+          delete base.urls;
+          log('play fixed quality', flag.replace(/\u200b/g, ''), q.quality);
+          return sendJson(res, base);
+        }
+        return sendJson(res, r);
+      }
+    }
+  }
+  return null; // 不拦截, 原样转发
+}
+function httpIntercept(handler) {
+  return function (req, res) {
+    try {
+      const u = new URL(req.url || '/', 'http://x');
+      const m = u.pathname.match(/^\/spider\/([^/]+)\/3\/(play|detail)$/);
+      if (!m || req.method !== 'POST') return handler(req, res);
+      if (req.headers && req.headers['x-panrows290-inner']) return handler(req, res);
+      const action = m[2];
+      const chunks = [];
+      req.on('data', function (c) { chunks.push(c); });
+      req.on('end', function () {
+        const raw = Buffer.concat(chunks);
+        const { Readable } = require('node:stream');
+        const replay = () => {
+          const fakeReq = Readable.from(raw.length ? [raw] : []);
+          fakeReq.headers = req.headers; fakeReq.method = req.method; fakeReq.url = req.url;
+          fakeReq.httpVersion = req.httpVersion; fakeReq.socket = req.socket; fakeReq.connection = req.connection;
+          return handler(fakeReq, res);
+        };
+        if (action === 'play') {
+          let body = null;
+          try { body = JSON.parse(raw.toString('utf8') || '{}'); } catch (e) {}
+          if (!body) return replay();
+          handlePlay(handler, req, res, body)
+            .then((handled) => { if (handled === null) replay(); })
+            .catch((e) => { warn('play intercept fail, replay', e && e.message); replay(); });
+          return;
+        }
+        // detail: 两开关都开才合并同盘
+        Promise.all([qualitySetting(), organizeOn()]).then(([q, org]) => {
+          if (!q.on || !org) return replay();
+          const fakeReq = Readable.from(raw.length ? [raw] : []);
+          fakeReq.headers = req.headers; fakeReq.method = req.method; fakeReq.url = req.url;
+          fakeReq.httpVersion = req.httpVersion; fakeReq.socket = req.socket; fakeReq.connection = req.connection;
+          const out = [];
+          const origEnd = res.end.bind(res), origHead = res.writeHead.bind(res);
+          let status = 200, headers = {};
+          res.writeHead = function (code, h) { status = code; if (h) headers = Object.assign(headers, h); return res; };
+          res.write = function (c) { if (c) out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; };
+          res.end = function (c) {
+            if (c && typeof c !== 'function') out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+            const text = Buffer.concat(out).toString('utf8');
+            let finalText = text;
+            try {
+              const json = JSON.parse(text);
+              if (json && typeof json === 'object') finalText = JSON.stringify(processDetail(json));
+            } catch (e) {}
+            const h = Object.assign({}, headers);
+            delete h['content-length']; delete h['Content-Length'];
+            origHead(status, h);
+            origEnd(finalText);
+          };
+          handler(fakeReq, res);
+        }).catch(() => replay());
+      });
+      return;
+    } catch (e) { warn('httpIntercept fail', e && e.message); return handler(req, res); }
+  };
+}
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      try { const ctx = arguments[0]; if (ctx && ctx.db) capturedDb = ctx.db; } catch (e) {}
+      return origBr.apply(null, arguments);
+    };
+    log('$Br wrapped for db capture panrows290');
+  }
+  if (typeof globalThis.catServerFactory === 'function') {
+    const origFactory = globalThis.catServerFactory;
+    globalThis.catServerFactory = function (handler) { return origFactory(httpIntercept(handler)); };
+    log('catServerFactory wrapped pan-rows290');
+  } else warn('catServerFactory not found, http intercept skipped');
+} catch (e) { warn('wrap intercept fail', e && e.message); }
+
+globalThis.__PANROWS290_TEST = { SEG, qualitySetting, organizeOn, classifyLine, variantOf, pureLabel, panRowsVod, processDetail, encodeEp, decodeEp, pairsOf, pickQuality, pickQualityAsync, probeUrl, autoPrefCache, setDb: (db) => { capturedDb = db; } };
+log('loaded', SEG, 'patch applied');
+})();
+// ===== end pan-rows-v290 =====
+
