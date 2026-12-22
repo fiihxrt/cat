@@ -62669,7 +62669,7 @@ function pureLabel(clean, pan) {
   if (/^\d+$/.test(t)) return '线路' + t;
   return t;
 }
-const VARIANT_RE = /^(光鸭|百度|夸克|UC|天翼|移动|阿里|115|123|迅雷)(\(无限\)|（无限）|无限|\(免登\)|（免登）|免登|-\d+)?(?:·(.+))?$/;
+const VARIANT_RE = /^(光鸭|百度|夸克|UC|天翼|移动|阿里|115|123|迅雷)((?:\(无限\)|（无限）|无限|\(免登\)|（免登）|免登)?(?:-\d+)?)(?:·(.+))?$/;
 function variantOf(name) {
   // 原变体名归一: 百度(无限)/百度（无限）/百度无限 -> 百度无限; 夸克(免登) -> 夸克免登
   const m = VARIANT_RE.exec(S(name).replace(/\u200b/g, '').trim());
@@ -62684,7 +62684,9 @@ function classifyLine(from, group) {
   const base = (m286 && m286.get(from)) || (m285 && m285.get(from));
   if (base) {
     const v = variantOf(base) || { pan: S(base).replace(/无限$/, ''), variant: S(base) };
-    return { pan: v.pan, variant: v.variant, label: pureLabel(clean, v.pan), flag: base };
+    const mc = VARIANT_RE.exec(clean.trim());
+    const label = (mc && mc[3]) ? pureLabel(S(mc[3]).trim(), v.pan) : pureLabel(clean, v.pan);
+    return { pan: v.pan, variant: v.variant, label, flag: base };
   }
   const m = VARIANT_RE.exec(clean.trim());
   if (m) {
@@ -63029,3 +63031,5 @@ log('loaded', SEG, 'patch applied');
 })();
 // ===== end pan-rows-v290 =====
 
+
+;try{console.log('[panrows291] composite suffix patch applied count=2');}catch(e){}
