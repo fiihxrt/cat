@@ -56360,3 +56360,178 @@ globalThis.__GD330_TEST = { SEG, fixRemarks, tgItem, detailRemark, introSpec, de
 log('loaded', SEG);
 })();
 // ===== end gdrile-remarks-v330 =====
+// ===== pikpak-gdvpn-proxy-v331 (appended segment) =====
+// 根因: GD VPN 只代理壳内 OkHttp/WebView (mixed 127.0.0.1:2080), 猫源 spider 是
+// Node 服务 global fetch, 没走 mixed; 猫包自带 SingBox 站点代理走 1080 且开关默认关,
+// 用户开 GD VPN + 猫源站源走代理开关对 spider 不生效, PikPak 直连被拦回未知
+// share_status (外部 VPN 全局时能打开实锤)。修: mypikpak.com/.net 域名请求,
+// GD VPN mixed 2080 在监听就照 singbox 段 CONNECT 隧道写法经 2080 出网;
+// 2080 不在 (GD VPN 没连) 回原 fetch (猫包 SingBox 站点代理/直连原样)。
+// 用户开关: GD VPN 连接 + 猫源站源走代理开 (或规则/全局), pikpak 站点代理开关不用开。
+// 段隔离: 整段删回 v330。日志 [pikpak-proxy-v331], 不记链接/凭据。
+;(() => {
+  'use strict';
+  if (globalThis.__PIKPAK_GDVPN_PROXY_V331) return;
+  globalThis.__PIKPAK_GDVPN_PROXY_V331 = true;
+  const SEG = 'pikpak-gdvpn-proxy-v331';
+  const net = require('node:net');
+  const tls = require('node:tls');
+  const log = (...a) => { try { console.log('[pikpak-proxy-v331]', ...a); } catch (e) {} };
+  const str = v => (v == null ? '' : String(v));
+  let mixedPort = 2080;
+  const isPikpakHost = host => /(^|\.)mypikpak\.(com|net)$/i.test(host || '');
+  let probeCache = { at: 0, ok: false };
+  function probeMixed() {
+    const now = Date.now();
+    if (now - probeCache.at < 15000) return Promise.resolve(probeCache.ok);
+    return new Promise(resolve => {
+      const s = net.connect({ host: '127.0.0.1', port: mixedPort });
+      const done = ok => { probeCache = { at: Date.now(), ok }; try { s.destroy(); } catch (e) {} resolve(ok); };
+      s.setTimeout(800, () => done(false));
+      s.once('connect', () => done(true));
+      s.once('error', () => done(false));
+    });
+  }
+  function connectTunnel(host, port) {
+    return new Promise((resolve, reject) => {
+      const s = net.connect({ host: '127.0.0.1', port: mixedPort });
+      let buf = Buffer.alloc(0), done = false;
+      const t = setTimeout(() => { if (!done) { done = true; s.destroy(); reject(new Error('GD VPN CONNECT 超时')); } }, 15000);
+      s.once('error', e => { if (!done) { done = true; clearTimeout(t); reject(e); } });
+      s.once('connect', () => { s.write('CONNECT ' + host + ':' + port + ' HTTP/1.1\r\nHost: ' + host + ':' + port + '\r\nProxy-Connection: keep-alive\r\n\r\n'); });
+      s.on('data', function onData(d) {
+        buf = Buffer.concat([buf, d]);
+        const idx = buf.indexOf('\r\n\r\n');
+        if (idx < 0) return;
+        const head = buf.subarray(0, idx).toString('utf8');
+        const m = head.match(/^HTTP\/1\.[01] (\d+)/);
+        s.removeListener('data', onData);
+        clearTimeout(t);
+        if (done) return;
+        done = true;
+        if (!m || Number(m[1]) !== 200) { s.destroy(); return reject(new Error('GD VPN CONNECT 被拒 ' + head.split('\r\n')[0])); }
+        const rest = buf.subarray(idx + 4);
+        if (rest.length) s.unshift(rest);
+        resolve(s);
+      });
+    });
+  }
+  async function proxiedFetch(url, opts) {
+    opts = opts || {};
+    const u = new URL(url);
+    const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+    const raw = await connectTunnel(u.hostname, port);
+    let socket = raw;
+    if (u.protocol === 'https:') {
+      socket = tls.connect({ socket: raw, servername: u.hostname, ALPNProtocols: ['http/1.1'] });
+      await new Promise((resolve, reject) => { socket.once('secureConnect', resolve); socket.once('error', reject); });
+    }
+    const method = str(opts.method || 'GET').toUpperCase();
+    const headers = {};
+    const oh = opts.headers || {};
+    if (typeof oh.forEach === 'function' && !Array.isArray(oh)) oh.forEach((v, k) => { headers[k] = v; });
+    else if (Array.isArray(oh)) for (const [k, v] of oh) headers[k] = v;
+    else Object.assign(headers, oh);
+    const has = k => Object.keys(headers).some(x => x.toLowerCase() === k);
+    if (!has('host')) headers.Host = u.host;
+    headers.Connection = 'close';
+    headers['Accept-Encoding'] = 'identity';
+    let body = opts.body;
+    if (body && typeof body === 'object' && typeof body.arrayBuffer === 'function' && !Buffer.isBuffer(body)) body = Buffer.from(await body.arrayBuffer());
+    else if (body instanceof ArrayBuffer) body = Buffer.from(body);
+    else if (body && ArrayBuffer.isView(body)) body = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+    else if (body && typeof body !== 'string' && !Buffer.isBuffer(body)) body = String(body);
+    if (body && !has('content-length')) headers['Content-Length'] = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(body);
+    let req = method + ' ' + (u.pathname + u.search) + ' HTTP/1.1\r\n';
+    for (const [k, v] of Object.entries(headers)) req += k + ': ' + v + '\r\n';
+    req += '\r\n';
+    socket.write(req);
+    if (body) socket.write(body);
+    const chunks = [];
+    await new Promise((resolve, reject) => {
+      socket.on('data', d => chunks.push(d));
+      socket.once('end', resolve);
+      socket.once('close', resolve);
+      socket.once('error', reject);
+      if (opts.signal) opts.signal.addEventListener('abort', () => { socket.destroy(); reject(new Error('aborted')); }, { once: true });
+    });
+    const all = Buffer.concat(chunks);
+    const idx = all.indexOf('\r\n\r\n');
+    if (idx < 0) throw new Error('GD VPN 代理响应解析失败');
+    const lines = all.subarray(0, idx).toString('utf8').split('\r\n');
+    const status = Number((lines[0].match(/^HTTP\/1\.[01] (\d+)/) || [])[1] || 502);
+    const rh = {};
+    for (const line of lines.slice(1)) { const i = line.indexOf(':'); if (i > 0) rh[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim(); }
+    let payload = all.subarray(idx + 4);
+    if (/chunked/i.test(rh['transfer-encoding'] || '')) {
+      const parts = []; let off = 0;
+      while (off < payload.length) {
+        const eol = payload.indexOf('\r\n', off); if (eol < 0) break;
+        const n = parseInt(payload.toString('utf8', off, eol).trim(), 16);
+        if (!n) break;
+        parts.push(payload.subarray(eol + 2, eol + 2 + n));
+        off = eol + 2 + n + 2;
+      }
+      payload = Buffer.concat(parts);
+    }
+    delete rh['transfer-encoding']; delete rh['content-encoding'];
+    rh['content-length'] = String(payload.length);
+    log('via GD VPN mixed', method, u.host, 'status=' + status, 'bytes=' + payload.length);
+    return new Response(payload, { status, headers: rh });
+  }
+  let origFetch = globalThis.fetch;
+  const ourFetch = async function (input, opts) {
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (url && /^https?:\/\//.test(url) && isPikpakHost(new URL(url).hostname)) {
+          if (await probeMixed()) {
+            try { return await proxiedFetch(url, opts || {}); }
+            catch (e) { log('GD VPN 代理失败回原 fetch host=' + new URL(url).hostname, e && e.message); probeCache = { at: 0, ok: false }; }
+          }
+        }
+      } catch (e) {}
+      return origFetch(input, opts);
+    };
+  // singbox 段 installFetchWrap 在启动后才装，会覆盖本段 wrap；
+  // 每次 pikpak 站源请求前 + 定时复查，把本段 wrap 重新套到最外层。
+  function ensureWrap() {
+    if (typeof globalThis.fetch === 'function' && globalThis.fetch !== ourFetch) {
+      origFetch = globalThis.fetch;
+      globalThis.fetch = ourFetch;
+      log('fetch wrap reasserted outermost');
+    }
+  }
+  ensureWrap();
+  try { const iv = setInterval(ensureWrap, 2000); if (iv.unref) iv.unref(); } catch (e) {}
+  try {
+    const origBr = $Br;
+    if (typeof origBr === 'function') {
+      $Br = function () {
+        const r = origBr.apply(this, arguments);
+        const apply = list => {
+          try {
+            if (Array.isArray(list)) for (const sp of list) {
+              if (sp && sp.meta && (sp.meta.key === 'pikpakshare' || sp.meta.key === 'pikpak') && sp.api && !sp.api.__v331) {
+                const origApi = sp.api;
+                const wrapped = async function (fastify) {
+                  const origPost = fastify.post.bind(fastify);
+                  fastify.post = function (path, handler) {
+                    return origPost(path, async function (req, reply) { ensureWrap(); return handler(req, reply); });
+                  };
+                  try { return await origApi(fastify); } finally { fastify.post = origPost; }
+                };
+                wrapped.__v331 = true;
+                sp.api = wrapped;
+              }
+            }
+          } catch (e) { log('br wrap fail', e && e.message); }
+          return list;
+        };
+        if (r && typeof r.then === 'function') return r.then(apply);
+        return apply(r);
+      };
+    }
+  } catch (e) { log('br wrap load fail', e && e.message); }
+  log('loaded', SEG, 'pikpak hosts via GD VPN mixed 127.0.0.1:' + mixedPort + ' when listening');
+  globalThis.__PIKPAK_PROXY_V331_TEST = { SEG, isPikpakHost, proxiedFetch, probeMixed, setPort: p => { mixedPort = p; probeCache = { at: 0, ok: false }; } };
+})();
