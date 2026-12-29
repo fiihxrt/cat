@@ -54783,3 +54783,1230 @@ try {
 log('segment loaded (account-payqr-v325)');
 })();
 // ===== account-payqr-v325 end =====
+
+// ===== tg-gdrile-v326 (appended segment, baseline v325) =====
+// 「盘」TG搜 (key tgchannel) 改写为 Prx TgGDrile 热播 (Kimura 定名,
+// Prx 前缀因 t.me 需代理) 频道模式 (Kimura
+// 2026-12-30 定, 基于 v325 定版 50fa07e): 刮公开广播频道
+// GDrile_TrendingMS 的 t.me/s 预览页 (照原 tgchannel 刮法: /s/<频道>
+// 分页 ?before=游标、?q=搜索、海报取 photo_wrap 背景图、详情网盘
+// 链接走中央 dr、play 走统一 pr、proxy 走 fr)。
+// class 第一个热播 (打开默认进热播, 即热播剧), 其后全部+其余
+// 10 分类 (共 11 分类: 热播剧/日番/国剧/国际电影/美剧/国漫/短剧/
+// 香港电影/综艺/MV/音乐), filters 子分类照 Cd GDrile热播 gdrile
+// 写法 (key sub), 主页最新 60 (热播), category 分页 60/页。
+// 帖子 caption 结构化解析: 🎬剧名 / 分类·子分类·年份 / 规格行 /
+// #分类 #子分类 / 盘名：链接 / 📁大小 / GDrileID。分类本地按
+// caption 分类行过滤, 不靠中文标签搜索 (实测不生效)。
+// 全量索引: 冷启动并行刮全频道 (游标步进 20, 6 并发, 实测约
+// 68 页 10 秒) 建索引存 db /tgchannel/gdrile326, 10 分钟缓存,
+// 过期只刮最新页增量合并 (新帖/改帖), init 后台预取。日番 992
+// 不再逐页现刮。地址默认 https://t.me (db /tgchannel 的 url
+// 配置, 原 TG搜铅笔可改), 手动换镜像 https://tg.lubao88.dpdns.org
+// 直连不用代理, 刮取格式一模一样; 公开包默认 t.me 不改镜像。
+// 旧 tgchannel 收藏 id (链接串) detail 兼容直走 dr。
+// 整段删回 v325。日志 [tg326]。
+;(() => {
+'use strict';
+if (globalThis.__TG_GDRILE_V326) return;
+globalThis.__TG_GDRILE_V326 = true;
+const SEG = 'tg-gdrile-v326';
+function log(...a) { try { console.log('[tg326] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[tg326] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const CHANNEL = 'GDrile_TrendingMS';
+const CATS = ['热播剧', '日番', '国剧', '国际电影', '美剧', '国漫', '短剧', '香港电影', '综艺', 'MV', '音乐'];
+const TTL = 10 * 60 * 1000;
+const PAGE_SIZE = 60;
+const DB_KEY = '/tgchannel/gdrile326';
+const UA = 'MoZhao';
+
+// ---------- base url (原 tgchannel 配置: db /tgchannel url, 默认 t.me) ----------
+function normBase(u) {
+  let b = S(u).trim().replace(/\/+$/, '');
+  b = b.replace(/\/s\/GDrile_TrendingMS$/i, '').replace(/\/GDrile_TrendingMS$/i, '');
+  if (!/^https?:\/\//i.test(b)) return 'https://t.me';
+  return b;
+}
+async function getBase(req) {
+  try {
+    const db = req && req.server && req.server.db;
+    if (db && db.getObjectDefault) {
+      const cfg = await db.getObjectDefault('/tgchannel', {});
+      if (cfg && cfg.url) return normBase(cfg.url);
+    }
+    const c = req && req.server && req.server.config && req.server.config.tgchannel;
+    if (c && c.url) return normBase(c.url);
+  } catch (e) { warn('getBase fail', e && e.message); }
+  return 'https://t.me';
+}
+function getDb(req) { return (req && req.server && req.server.db) || null; }
+
+// ---------- fetch / parse (照原 tgchannel fvr 刮法, fetch 传输) ----------
+async function fetchText(url) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: ctrl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+      return await r.text();
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    } finally { clearTimeout(timer); }
+  }
+  throw lastErr;
+}
+function decodeEnt(s) {
+  return S(s)
+    .replace(/&#(\d+);/g, (m, n) => { try { return String.fromCodePoint(parseInt(n, 10)); } catch (e) { return m; } })
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, n) => { try { return String.fromCodePoint(parseInt(n, 16)); } catch (e) { return m; } })
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+function parseCaption(mid, pic, rawText) {
+  const lines = S(rawText).split('\n').map((x) => x.trim());
+  const first = lines.find((x) => x) || '';
+  if (!first.startsWith('🎬')) return null;
+  const title = first.replace(/^🎬\s*/, '').trim();
+  if (!title) return null;
+  let cat = '', sub = '', year = '', spec = '', size = '', gid = '';
+  const links = [];
+  const body = lines.slice(lines.indexOf(first) + 1).filter((x) => x);
+  for (let i = 0; i < body.length; i++) {
+    const line = body[i];
+    if (!line) continue;
+    // 分类行是标题后第一行: 「分类 · 子分类 · 年份」, 子分类=分类且
+    // 无年份时只有分类名一行 (如日番 172 条), 不能只认带 · 的形态
+    if (!cat && i === 0 && !line.startsWith('#') && !/https?:\/\//.test(line)) {
+      const parts = line.split('·').map((x) => x.trim()).filter(Boolean);
+      cat = parts[0] || '';
+      for (const p of parts.slice(1)) {
+        if (/^\d{4}$/.test(p)) year = p;
+        else sub = sub ? sub + ' ' + p : p;
+      }
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    const gm = line.match(/^GDrileID:\s*(\S+)/);
+    if (gm) { gid = gm[1]; continue; }
+    if (line.startsWith('📁')) { size = line.replace(/^📁\s*大小[:：]?\s*/, '').trim(); continue; }
+    const um = line.match(/(https?:\/\/[^\s]+)/);
+    if (um) {
+      let url = um[1].replace(/[)）\]】>，。；;]+$/, '');
+      const pan = (line.slice(0, um.index).replace(/[:：]\s*$/, '').trim()) || '网盘';
+      const pw = line.slice(um.index + um[1].length).match(/提取码[:：]\s*([A-Za-z0-9]+)/);
+      if (pw && !/[?&]pwd=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'pwd=' + pw[1];
+      links.push({ pan, url });
+      continue;
+    }
+    if (!spec) spec = line;
+  }
+  if (!gid || !cat) return null;
+  return { m: mid, t: title, c: cat, s: sub, y: year, p: pic || '', r: spec, z: size, g: gid, l: links };
+}
+function parsePage(html) {
+  const out = [];
+  const re = new RegExp('data-post="' + CHANNEL + '/(\\d+)"', 'g');
+  const hits = [];
+  let m;
+  while ((m = re.exec(html))) hits.push({ mid: parseInt(m[1], 10), at: m.index });
+  for (let i = 0; i < hits.length; i++) {
+    const chunk = html.slice(hits[i].at, i + 1 < hits.length ? hits[i + 1].at : html.length);
+    let pic = '';
+    const pw = chunk.indexOf('tgme_widget_message_photo_wrap');
+    if (pw >= 0) {
+      const pm = chunk.slice(pw, pw + 600).match(/background-image:url\('([^']+)'\)/);
+      if (pm) pic = decodeEnt(pm[1]);
+    }
+    const tm = chunk.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>\s*<div class="tgme_widget_message_footer/)
+      || chunk.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/);
+    if (!tm) continue;
+    const text = decodeEnt(tm[1].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ''));
+    const it = parseCaption(hits[i].mid, pic, text);
+    if (it) out.push(it);
+  }
+  return out;
+}
+
+// ---------- index cache (内存 + db, 10 分钟, 增量最新页) ----------
+let state = null; // {base, at, items, byMid}
+let inflight = null;
+function counts(items) {
+  const c = {};
+  for (const it of items) c[it.c] = (c[it.c] || 0) + 1;
+  return c;
+}
+function setState(base, items) {
+  const byMid = new Map();
+  for (const it of items) byMid.set(it.m, it);
+  const sorted = [...byMid.values()].sort((a, b) => b.m - a.m);
+  state = { base, at: Date.now(), items: sorted, byMid };
+  return state;
+}
+async function saveDb(req) {
+  try {
+    const db = getDb(req);
+    if (!db || !db.push || !state) return;
+    await db.push(DB_KEY, { base: state.base, at: state.at, items: state.items });
+    log('index saved db items=' + state.items.length);
+  } catch (e) { warn('index save fail', e && e.message); }
+}
+async function loadDb(req, base) {
+  try {
+    const db = getDb(req);
+    if (!db || !db.getObjectDefault) return null;
+    const v = await db.getObjectDefault(DB_KEY, null);
+    if (v && v.base === base && Array.isArray(v.items) && v.items.length) {
+      const st = setState(base, v.items);
+      st.at = v.at || 0;
+      log('index loaded db items=' + st.items.length, 'ageMs=' + (Date.now() - st.at));
+      return st;
+    }
+  } catch (e) { warn('index load fail', e && e.message); }
+  return null;
+}
+async function scrapePage(base, before) {
+  const url = base + '/s/' + CHANNEL + (before ? '?before=' + before : '');
+  return parsePage(await fetchText(url));
+}
+async function fullScrape(req, base) {
+  const t0 = Date.now();
+  const latestHtml = await fetchText(base + '/s/' + CHANNEL);
+  const latest = parsePage(latestHtml);
+  const mids = [...latestHtml.matchAll(new RegExp('data-post="' + CHANNEL + '/(\\d+)"', 'g'))].map((x) => parseInt(x[1], 10));
+  const maxMid = mids.length ? Math.max(...mids) : 0;
+  const befores = [];
+  for (let b = maxMid + 1; b > 1; b -= 20) befores.push(b);
+  log('full scrape start base=' + base, 'maxMid=' + maxMid, 'pages=' + befores.length);
+  const all = [...latest];
+  let i = 0, fail = 0;
+  const worker = async () => {
+    while (i < befores.length) {
+      const b = befores[i++];
+      try { all.push(...await scrapePage(base, b)); }
+      catch (e) { fail++; warn('scrape page fail before=' + b, e && e.message); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  const st = setState(base, all);
+  log('full scrape done items=' + st.items.length, 'failPages=' + fail, 'ms=' + (Date.now() - t0), 'counts=' + JSON.stringify(counts(st.items)));
+  saveDb(req);
+  return st;
+}
+async function incremental(req, base) {
+  const t0 = Date.now();
+  const latest = await scrapePage(base, 0);
+  let added = 0, changed = 0;
+  for (const it of latest) {
+    const old = state.byMid.get(it.m);
+    if (!old) added++;
+    else if (JSON.stringify(old) !== JSON.stringify(it)) changed++;
+    state.byMid.set(it.m, it);
+  }
+  state.items = [...state.byMid.values()].sort((a, b) => b.m - a.m);
+  state.at = Date.now();
+  log('incremental latest=' + latest.length, 'added=' + added, 'changed=' + changed, 'items=' + state.items.length, 'ms=' + (Date.now() - t0));
+  if (added || changed) saveDb(req);
+  return state;
+}
+async function ensureIndex(req) {
+  const base = await getBase(req);
+  if (state && state.base !== base) { log('base changed', state.base, '->', base, 'index reset'); state = null; }
+  if (state && Date.now() - state.at < TTL) return state;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    if (!state) await loadDb(req, base);
+    if (state && Date.now() - state.at < TTL) return state;
+    if (state && state.items.length) {
+      try { return await incremental(req, base); }
+      catch (e) { warn('incremental fail, use stale index', e && e.message); state.at = Date.now(); return state; }
+    }
+    return fullScrape(req, base);
+  })();
+  try { return await inflight; } finally { inflight = null; }
+}
+
+// ---------- vod mapping (照 gdrile item 形状) ----------
+function vod(it) {
+  return {
+    vod_id: 'tg326:' + it.m,
+    vod_name: it.t,
+    vod_pic: it.p || '',
+    vod_remarks: [it.s && it.s !== it.c ? it.s : '', it.r, it.z].filter(Boolean).join(' '),
+    vod_year: it.y || '',
+  };
+}
+function classesAndFilters(items) {
+  const subsByCat = {};
+  for (const it of items) {
+    if (!it.s || it.s === it.c) continue;
+    if (!subsByCat[it.c]) subsByCat[it.c] = new Map();
+    subsByCat[it.c].set(it.s, (subsByCat[it.c].get(it.s) || 0) + 1);
+  }
+  const classes = [{ type_id: '热播', type_name: '热播' }, { type_id: '全部', type_name: '全部' }]
+    .concat(CATS.slice(1).map((c) => ({ type_id: c, type_name: c })));
+  const filters = {};
+  for (const c of CATS) {
+    const subs = subsByCat[c] ? [...subsByCat[c].keys()] : [];
+    if (subs.length) {
+      const f = [{ key: 'sub', name: '分类', init: '', value: [{ n: '全部', v: '' }].concat(subs.map((s) => ({ n: s, v: s }))) }];
+      filters[c] = f;
+      if (c === '热播剧') filters['热播'] = f;
+    }
+  }
+  return { classes, filters };
+}
+function parseExt(body) {
+  let ext = body.filters != null ? body.filters : (body.extend != null ? body.extend : (body.ext != null ? body.ext : {}));
+  if (typeof ext === 'string') { try { ext = JSON.parse(ext); } catch (e) { ext = {}; } }
+  return ext || {};
+}
+function filterItems(items, name, sub) {
+  let list = items;
+  if (name === '热播' || name === '热播剧') list = list.filter((it) => it.c === '热播剧');
+  else if (name && name !== '全部') list = list.filter((it) => it.c === name);
+  if (sub) list = list.filter((it) => it.s === sub);
+  return list;
+}
+
+const handlers = {
+  init: async (req) => {
+    ensureIndex(req).catch((e) => warn('prefetch fail', e && e.message));
+    log('init prefetch started');
+    return {};
+  },
+  home: async (req) => {
+    const st = await ensureIndex(req);
+    const { classes, filters } = classesAndFilters(st.items);
+    const list = filterItems(st.items, '热播', '').slice(0, PAGE_SIZE).map(vod);
+    log('home classes=' + classes.length, 'list=' + list.length, 'items=' + st.items.length);
+    return { class: classes, filters, list };
+  },
+  category: async (req) => {
+    const body = (req && req.body) || {};
+    const name = S(body.id || body.tid || '热播') || '热播';
+    const page = Math.max(1, parseInt(body.page, 10) || 1);
+    const sub = S(parseExt(body).sub || '').trim();
+    const st = await ensureIndex(req);
+    const all = filterItems(st.items, name, sub);
+    const list = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(vod);
+    log('category name=' + name, 'sub=' + (sub || '-'), 'page=' + page, 'list=' + list.length, 'total=' + all.length);
+    return { page, pagecount: Math.max(1, Math.ceil(all.length / PAGE_SIZE)), limit: PAGE_SIZE, total: all.length, list };
+  },
+  detail: async (req) => {
+    const ids = Array.isArray(req.body && req.body.id) ? req.body.id : [req.body && req.body.id];
+    const list = [];
+    for (const id0 of ids) {
+      const id = S(id0).trim();
+      if (!id) continue;
+      try {
+        let it = null;
+        const mm = id.match(/^tg326:(\d+)$/);
+        if (mm) {
+          const mid = parseInt(mm[1], 10);
+          if (state && state.byMid.has(mid)) it = state.byMid.get(mid);
+          if (!it) {
+            const base = await getBase(req);
+            try {
+              const html = await fetchText(base + '/' + CHANNEL + '/' + mid + '?embed=1');
+              it = parsePage(html).find((x) => x.m === mid) || null;
+              if (it) log('detail single post fetch mid=' + mid);
+            } catch (e) { warn('detail single fetch fail mid=' + mid, e && e.message); }
+          }
+          if (!it) { const st = await ensureIndex(req); it = st.byMid.get(mid) || null; }
+        }
+        if (!it && /https?:\/\//.test(id)) {
+          // 旧 tgchannel 收藏: id 是链接串
+          const urls = id.split('|').filter((u) => /https?:\/\//.test(u));
+          const v = { vod_id: id, vod_name: '', vod_pic: '', vod_play_from: '', vod_play_url: '' };
+          let pan = null;
+          try { pan = await dr(urls, req); } catch (e) { warn('dr legacy fail', e && e.message); }
+          if (pan && pan.froms && pan.urls) { v.vod_play_from = pan.froms; v.vod_play_url = pan.urls; if (pan.links) v.vod_links = pan.links; }
+          list.push(v);
+          continue;
+        }
+        if (!it) {
+          list.push({ vod_id: id, vod_name: '未找到', vod_remarks: '频道帖子不存在或已删除', vod_play_from: '提示', vod_play_url: '未找到$tg326-tip' });
+          continue;
+        }
+        const v = {
+          vod_id: 'tg326:' + it.m, vod_name: it.t, vod_pic: it.p || '',
+          type_name: [it.c, it.s && it.s !== it.c ? it.s : ''].filter(Boolean).join(' '),
+          vod_year: it.y || '',
+          vod_remarks: [it.r, it.z ? '大小 ' + it.z : ''].filter(Boolean).join(' '),
+          vod_content: [it.c, it.s, it.y, it.r, it.z ? '大小 ' + it.z : ''].filter(Boolean).join(' · '),
+          vod_play_from: '', vod_play_url: '',
+        };
+        const urls = it.l.map((x) => x.url);
+        let pan = null;
+        if (urls.length) { try { pan = await dr(urls, req); } catch (e) { warn('dr fail mid=' + it.m, e && e.message); } }
+        if (pan && pan.froms && pan.urls) {
+          v.vod_play_from = pan.froms; v.vod_play_url = pan.urls;
+          if (Array.isArray(pan.links) && pan.links.length) v.vod_links = pan.links;
+        } else if (urls.length) {
+          const groups = new Map();
+          for (const l of it.l) {
+            if (!groups.has(l.pan)) groups.set(l.pan, []);
+            groups.get(l.pan).push(it.t.replace(/[$#]/g, ' ') + '$' + l.url);
+          }
+          v.vod_play_from = [...groups.keys()].join('$$$');
+          v.vod_play_url = [...groups.values()].map((a) => a.join('#')).join('$$$');
+          v.vod_links = it.l.map((l) => ({ name: l.pan, url: l.url }));
+          warn('dr empty, raw links mid=' + it.m, 'n=' + urls.length);
+        } else {
+          v.vod_play_from = '提示'; v.vod_play_url = '暂无网盘链接$tg326-tip';
+        }
+        log('detail mid=' + it.m, it.t, 'links=' + urls.length, 'from=' + v.vod_play_from);
+        list.push(v);
+      } catch (e) {
+        warn('detail fail', id, e && e.message);
+        list.push({ vod_id: id, vod_name: '获取失败', vod_remarks: S(e && e.message), vod_play_from: '提示', vod_play_url: '获取失败$tg326-tip' });
+      }
+    }
+    return { list };
+  },
+  search: async (req) => {
+    const wd = S(req.body && req.body.wd).trim();
+    if (!wd) return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] };
+    let items = [];
+    try {
+      const base = await getBase(req);
+      const html = await fetchText(base + '/s/' + CHANNEL + '?q=' + encodeURIComponent(wd));
+      items = parsePage(html).filter((it) => it.t.includes(wd));
+      log('search q=' + wd, 'remote=' + items.length);
+    } catch (e) { warn('search remote fail', wd, e && e.message); }
+    if (!items.length && state && state.items.length) {
+      items = state.items.filter((it) => it.t.includes(wd));
+      log('search q=' + wd, 'local=' + items.length);
+    }
+    const list = items.slice(0, PAGE_SIZE).map(vod);
+    return { page: 1, pagecount: 1, limit: list.length || PAGE_SIZE, total: list.length, list };
+  },
+  play: async (req) => {
+    const body = (req && req.body) || {};
+    if (S(body.id) === 'tg326-tip') return { parse: 0, playUrl: '', url: '', msg: '暂无网盘链接' };
+    return pr(req);
+  },
+};
+
+const api = async function (t) {
+  t.post('/init', handlers.init);
+  t.post('/home', handlers.home);
+  t.post('/homeVod', handlers.home);
+  t.post('/category', handlers.category);
+  t.post('/detail', handlers.detail);
+  t.post('/search', handlers.search);
+  t.post('/play', handlers.play);
+  t.get('/proxy/:site/:what/:flag/:shareId/:fileId/:end', fr);
+};
+api.__tgGdrile326 = true;
+
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      let r;
+      try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+      const apply = function (list) {
+        try {
+          if (Array.isArray(list)) {
+            const g = list.find((s) => s && s.meta && s.meta.key === 'tgchannel');
+            if (g) {
+              if (!g.api || !g.api.__tgGdrile326) { g.api = api; }
+              g.meta.name = 'Prx TgGDrile 热播';
+              log('tgchannel api replaced gdrile326, list n=' + list.length);
+            } else warn('tgchannel not in list n=' + list.length);
+          }
+        } catch (e) { warn('apply fail', e && e.message); }
+        return list;
+      };
+      if (r && typeof r.then === 'function') return r.then(apply);
+      return apply(r);
+    };
+    log('$Br wrapped tg-gdrile-v326');
+  } else warn('$Br not found');
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+
+globalThis.__TG326_TEST = { SEG, handlers, ensureIndex, parsePage, parseCaption, counts, state: () => state };
+log('loaded', SEG);
+})();
+// ===== end tg-gdrile-v326 =====
+// ===== tg-fcij5-v327 (appended segment, baseline v326) =====
+// Cd TG搜 内置频道换动漫动画 (Kimura 2026-12-30 定): 豆儿盘
+// (douerpan) / 豆儿123 (zyfb123) 全删, 包里只内置一个频道
+// t.me/fcij5 (动漫/动画资源频道), 分类名「动漫动画」。
+// 用户自己添加别的频道功能保留不动: 走原 TG搜铅笔编辑入口
+// (/tgchannel/config, channelUsername/homeChannelUsername/
+// channelNameMap), 自定义频道跟在动漫动画后面出分类, 搜索
+// 内置+自定义一起搜。存量配置迁移: 只剥 douerpan/zyfb123
+// (含 channelNameMap), 用户已加的自定义频道原样保留; 无存量
+// 时写空自定义, 不让原默认豆儿在编辑器里冒出来。
+// v326 Prx TgGDrile 热播 (key tgchannel) 保留不动, 本段另加
+// 站源 Cd TG搜 (key tgfcij5), 刮法照原 tgchannel: /s/<频道>
+// 分页 ?before=游标、?q=搜索、海报 photo_wrap、标题净化、
+// 详情网盘链接走中央 dr、play 走统一 pr、proxy 走 fr。
+// 地址默认 https://t.me (db /tgchannel url, 与 Prx 共用铅笔
+// 域名, 手动换镜像直连刮法一样)。旧收藏 id (链接串) detail
+// 兼容直走 dr; 旧分类 id douerpan/zyfb123 映射动漫动画。
+// 配置页 AU 映射补 nodejs_tgfcij5 -> /tgchannel/config type tg,
+// 铅笔能打开频道编辑 (加频道一行一条)。整段删回 v326。
+// 日志 [tg327]。
+;(() => {
+'use strict';
+if (globalThis.__TG_FCIJ5_V327) return;
+globalThis.__TG_FCIJ5_V327 = true;
+const SEG = 'tg-fcij5-v327';
+function log(...a) { try { console.log('[tg327] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[tg327] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const BUILTIN = 'fcij5';
+const BUILTIN_NAME = '动漫动画';
+const REMOVED = ['douerpan', 'zyfb123'];
+const UA = 'MoZhao';
+const DEFAULT_PIC = 'https://telegram.org/img/apple-touch-icon.png';
+
+// ---------- config (原 /tgchannel 配置, 自定义频道保留) ----------
+function splitList(v) {
+  if (Array.isArray(v)) return v.map((x) => S(x).trim()).filter(Boolean);
+  return S(v).split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+}
+function cleanCustom(list) {
+  const out = [];
+  for (const c of splitList(list)) {
+    const id = c.replace(/^@/, '').replace(/^https?:\/\/t\.me\/(s\/)?/i, '').replace(/\/.*$/, '').trim();
+    if (!id || id === BUILTIN || REMOVED.includes(id)) continue;
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+function cleanNameMap(m) {
+  const out = {};
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const [k, v] of Object.entries(m)) {
+      if (REMOVED.includes(k) || k === BUILTIN) continue;
+      if (typeof v === 'string' && v.trim()) out[k] = v;
+    }
+  }
+  return out;
+}
+function normBase(u) {
+  let b = S(u).trim().replace(/\/+$/, '');
+  b = b.replace(/\/s\/[^/]+$/i, '');
+  if (!/^https?:\/\//i.test(b)) return 'https://t.me';
+  return b;
+}
+async function getCfg(req) {
+  const db = req && req.server && req.server.db;
+  let cfg = {};
+  try { if (db && db.getObjectDefault) cfg = (await db.getObjectDefault('/tgchannel', {})) || {}; } catch (e) { warn('getCfg fail', e && e.message); }
+  const conf = (req && req.server && req.server.config && req.server.config.tgchannel) || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(cfg, k);
+  const rawCustom = has('channelUsername') || has('homeChannelUsername')
+    ? [...splitList(cfg.channelUsername), ...splitList(cfg.homeChannelUsername)]
+    : [...splitList(conf.channelUsername), ...splitList(conf.homeChannelUsername)];
+  const custom = cleanCustom(rawCustom);
+  const nameMap = cleanNameMap(has('channelNameMap') ? cfg.channelNameMap : conf.channelNameMap);
+  // 迁移: 存量含豆儿或从未存过频道配置时, 把清理后的自定义写回,
+  // 铅笔编辑器 GET /tgchannel/config 不再冒豆儿默认; 自定义原样保留
+  try {
+    const needMigrate = !has('channelUsername') || !has('homeChannelUsername') || !has('channelNameMap')
+      || splitList(cfg.channelUsername).some((c) => REMOVED.includes(c) || c === BUILTIN)
+      || splitList(cfg.homeChannelUsername).some((c) => REMOVED.includes(c) || c === BUILTIN)
+      || (cfg.channelNameMap && REMOVED.some((k) => k in cfg.channelNameMap));
+    if (needMigrate && db && db.push) {
+      await db.push('/tgchannel/channelUsername', custom.join(','));
+      await db.push('/tgchannel/homeChannelUsername', custom.join(','));
+      await db.push('/tgchannel/channelNameMap', nameMap);
+      log('config migrated custom=' + (custom.join(',') || '(none)'), 'removed douerpan/zyfb123');
+    }
+  } catch (e) { warn('migrate fail', e && e.message); }
+  return {
+    base: normBase(has('url') ? cfg.url : conf.url),
+    count: has('count') ? cfg.count : conf.count,
+    pic: has('pic') ? cfg.pic : (conf.pic !== undefined ? conf.pic : true),
+    custom,
+    nameMap,
+  };
+}
+function channelsOf(cfg) {
+  return [{ id: BUILTIN, name: BUILTIN_NAME }]
+    .concat(cfg.custom.map((id) => ({ id, name: cfg.nameMap[id] || id })));
+}
+
+// ---------- fetch / parse (照原 tgchannel 刮法) ----------
+async function fetchText(url) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: ctrl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
+      return await r.text();
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    } finally { clearTimeout(timer); }
+  }
+  throw lastErr;
+}
+function decodeEnt(s) {
+  return S(s)
+    .replace(/&#(\d+);/g, (m, n) => { try { return String.fromCodePoint(parseInt(n, 10)); } catch (e) { return m; } })
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, n) => { try { return String.fromCodePoint(parseInt(n, 16)); } catch (e) { return m; } })
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+const PAN_RULES = [
+  [/pan\.quark\.cn/i, '夸克'], [/pan\.baidu\.com/i, '百度'],
+  [/alipan\.com|aliyundrive\.com/i, '阿里'], [/drive\.uc\.cn|fast\.uc\.cn/i, 'UC'],
+  [/115\.com|115cdn\.com|anxia\.com/i, '115'], [/123pan\.|123684\.|123865\.|123912\./i, '123'],
+  [/pan\.xunlei\.com/i, '迅雷'], [/cloud\.189\.cn/i, '天翼'],
+  [/caiyun\.139\.com|yun\.139\.com|mcloud\.139\.com/i, '移动'],
+  [/guangyapan\.com/i, '光鸭'], [/mypikpak\.com|pikpak\.com/i, 'PikPak'],
+  [/^magnet:/i, '磁力'], [/^ed2k:/i, '电驴'],
+];
+function panName(url) {
+  for (const [re, name] of PAN_RULES) if (re.test(url)) return name;
+  return '';
+}
+function cleanTitle(raw) {
+  let t = S(raw).replace(/https?:\/\/[^\s]+/gi, '');
+  t = t.split(/名称[：|:]/)[1] || t;
+  t = t.split('\n')[0] || t;
+  t = t.trim().replace(/^[^一-龥A-Za-z0-9(\[{（【《「『〔〖〈﹝［]+/, '').trim();
+  t = t.replace(/^(电视剧|动漫|电影|综艺|纪录片|动画)[\s|｜]+/, '').trim();
+  t = t.replace(/[(\[{（【《「『〔〖〈﹝［][^)\]}）】》」』〕〗〉﹞］]*[)\]}）】》」』〕〗〉﹞］]/g, ' ');
+  t = t.replace(/[(\[{（【《「『〔〖〈﹝［].*$/, '').trim();
+  t = t.replace(/((?:更新至|全|第|共)\s*(?:第)?\s*\d+\s*集)|((?:更新至|全|第|共)\s*(?:第)?\s*[一二三四五六七八九十百千万亿]+\s*集)|(\d+\s*集\s*全)|([一二三四五六七八九十百千万亿]+\s*集\s*全)|((?:更至|更)\s*(?:EP)?\s*\d+)|((?:更新\s*)?EP\d+集)|(更新\d+集)|(S\d+\s*E\d+(?:已更新)?)/g, '').trim();
+  t = t.replace(/\s*\d+\s*\+\s*\d+\s*帧\s*/g, '').replace(/\s*4[Kk]\s*(DV|HDR10|SDR10|臻彩|杜比)?\s*(高码率|50帧|10bit)?\s*/g, '');
+  t = t.replace(/\s*\d+[pP]\s*/g, ' ');
+  t = t.replace(/\s*(杜比视界|杜比音效|WEB-60fpsMAX|WEB-|DV|HDR10|HDR|SDR|臻彩|杜比|高码率|中码率|50帧|25帧|60帧|10bit|10BIT|纯净版|完结|全景声|超高码率|EDR|标码|Vivid|三维菁彩声|txb|源码|剧版|无台标|ATVP|IQ|Friday|多国字幕|双语|简中|日语|无损|特别版|软字幕|补链接|MAX|中码|音效|高码|台配|国语|环绕声|蓝光原盘|臻享超高清|首播|点映|Viu|10B|硬字幕|外挂[^ \s]*字幕|内封[^ \s]*字幕)\s*/g, ' ');
+  t = t.replace(/\s*内封[^\s]*\s*/g, ' ').replace(/\s*——\s*/g, ' ').replace(/\s*\d{4}年?\s*/g, ' ');
+  t = t.replace(/\s*大小\s*\d+\.?\d*\s*[KMGT]B\s*/g, '').replace(/\d+\.?\d*\s*[KMGT]B/g, '');
+  t = t.replace(/\s*已?更新\s*/g, ' ').replace(/\s*\+\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  t = (t.split(/，|,/) || [''])[0].trim();
+  return t;
+}
+function extractLinks(text, chunk) {
+  const urls = [];
+  const push = (u) => {
+    const c = decodeEnt(S(u)).trim().replace(/[)\]}>）】》」』〕〗〉﹞］、。，,;；!?！？]+$/, '');
+    if (c && !urls.includes(c)) urls.push(c);
+  };
+  for (const m of S(text).matchAll(/https?:\/\/[^\s"'<>]+/gi)) push(m[0]);
+  for (const m of S(text).matchAll(/magnet:\?[^\s"'<>]+/gi)) push(m[0]);
+  for (const m of S(chunk).matchAll(/href="([^"]+)"/gi)) push(m[1]);
+  return urls;
+}
+function parsePage(html, channel) {
+  const out = [];
+  const re = new RegExp('data-post="' + channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/(\\d+)"', 'g');
+  const hits = [];
+  let m;
+  while ((m = re.exec(html))) hits.push({ mid: parseInt(m[1], 10), at: m.index });
+  for (let i = 0; i < hits.length; i++) {
+    const chunk = html.slice(hits[i].at, i + 1 < hits.length ? hits[i + 1].at : html.length);
+    let pic = '';
+    const pw = chunk.indexOf('tgme_widget_message_photo_wrap');
+    if (pw >= 0) {
+      const pm = chunk.slice(pw, pw + 600).match(/background-image:url\('([^']+)'\)/);
+      if (pm) pic = decodeEnt(pm[1]);
+    }
+    const tm = chunk.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>\s*<div class="tgme_widget_message_footer/)
+      || chunk.match(/tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/);
+    const text = tm ? decodeEnt(tm[1].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '')) : '';
+    const all = extractLinks(text, tm ? tm[1] : '');
+    const panLinks = all.filter((u) => panName(u));
+    const telegra = all.filter((u) => /^https?:\/\/(telegra\.ph|graph\.org)\//i.test(u));
+    const links = panLinks.length ? panLinks : (telegra.length ? telegra : ['https://t.me/' + channel + '/' + hits[i].mid]);
+    out.push({
+      mid: hits[i].mid, channel, title: cleanTitle(text) || channel + ' ' + hits[i].mid,
+      description: text, cover: pic, links, panLinks,
+    });
+  }
+  return out;
+}
+const titleCache = new Map();
+function vod(it, cfg, channelName) {
+  const pans = [...new Set(it.panLinks.map(panName).filter(Boolean))];
+  const id = it.links.join('|');
+  if (it.title && id) titleCache.set(id, it.title);
+  return {
+    vod_id: id,
+    vod_name: it.title,
+    vod_pic: cfg.pic && it.cover ? it.cover : DEFAULT_PIC,
+    vod_remarks: [pans.join('|'), channelName].filter(Boolean).join(':'),
+  };
+}
+
+// ---------- category 分页游标 (照原 tgchannel ivr/nvr, 补走页) ----------
+const cursors = {}; // channel -> {pages: {page: before}, maxMid}
+async function fetchChannelPage(cfg, channel, page) {
+  const st = cursors[channel] || (cursors[channel] = { pages: {}, maxMid: 0 });
+  let items = [];
+  let p = 1;
+  if (page > 1 && st.pages[page] !== undefined) p = page;
+  else if (page > 1) {
+    // 从已知的最深页接着走, 没有就从第 1 页走
+    const known = Object.keys(st.pages).map(Number).filter((x) => x < page);
+    p = known.length ? Math.max(...known) : 1;
+  }
+  for (; p <= page; p++) {
+    const before = p > 1 ? st.pages[p] : 0;
+    if (p > 1 && !before) { items = []; break; }
+    const url = cfg.base + '/s/' + channel + (before ? '?before=' + before : '');
+    items = parsePage(await fetchText(url), channel);
+    if (!items.length) break;
+    if (p === 1) st.maxMid = items[items.length - 1].mid;
+    st.pages[p + 1] = items[0].mid;
+  }
+  return { items, maxMid: st.maxMid };
+}
+function resolveChannel(cfg, id) {
+  const raw = S(id).trim();
+  if (!raw || raw === BUILTIN_NAME || REMOVED.includes(raw)) return BUILTIN;
+  return raw.replace(/^@/, '');
+}
+
+const handlers = {
+  init: async (req) => { await getCfg(req); log('init'); return {}; },
+  home: async (req) => {
+    const cfg = await getCfg(req);
+    const chans = channelsOf(cfg);
+    let list = [];
+    try {
+      const { items } = await fetchChannelPage(cfg, BUILTIN, 1);
+      list = items.slice().reverse().map((it) => vod(it, cfg, BUILTIN_NAME));
+    } catch (e) { warn('home list fail', e && e.message); }
+    log('home classes=' + chans.map((c) => c.name).join(','), 'list=' + list.length);
+    return { class: chans.map((c) => ({ type_id: c.id, type_name: c.name })), list };
+  },
+  category: async (req) => {
+    const cfg = await getCfg(req);
+    const body = (req && req.body) || {};
+    const channel = resolveChannel(cfg, body.id || body.tid || BUILTIN);
+    const page = Math.max(1, parseInt(body.page, 10) || 1);
+    const name = channel === BUILTIN ? BUILTIN_NAME : (cfg.nameMap[channel] || channel);
+    try {
+      const { items, maxMid } = await fetchChannelPage(cfg, channel, page);
+      const list = items.slice().reverse().map((it) => vod(it, cfg, name));
+      log('category channel=' + channel, 'page=' + page, 'list=' + list.length, 'maxMid=' + maxMid);
+      return { page, pagecount: Math.max(page, Math.ceil((maxMid || list.length) / Math.max(1, list.length || 20))), limit: list.length || 20, total: maxMid || list.length, list };
+    } catch (e) {
+      warn('category fail', channel, e && e.message);
+      return { page, pagecount: page, limit: 0, total: 0, list: [], msg: S(e && e.message) };
+    }
+  },
+  detail: async (req) => {
+    const ids = Array.isArray(req.body && req.body.id) ? req.body.id : [req.body && req.body.id];
+    const list = [];
+    for (const id0 of ids) {
+      const id = S(id0).trim();
+      if (!id) continue;
+      const urls = id.split('|').filter((u) => /^(https?:\/\/|magnet:|ed2k:)/i.test(u));
+      const v = { vod_id: id, vod_name: titleCache.get(id) || '', vod_pic: '', vod_play_from: '', vod_play_url: '' };
+      let pan = null;
+      if (urls.length) { try { pan = await dr(urls, req); } catch (e) { warn('dr fail', e && e.message); } }
+      if (pan && pan.froms && pan.urls) {
+        v.vod_play_from = pan.froms; v.vod_play_url = pan.urls;
+        if (Array.isArray(pan.links) && pan.links.length) v.vod_links = pan.links;
+      } else if (urls.length) {
+        const groups = new Map();
+        for (const u of urls) {
+          const name = panName(u) || '链接';
+          if (!groups.has(name)) groups.set(name, []);
+          groups.get(name).push((v.vod_name || '播放').replace(/[$#]/g, ' ') + '$' + u);
+        }
+        v.vod_play_from = [...groups.keys()].join('$$$');
+        v.vod_play_url = [...groups.values()].map((a) => a.join('#')).join('$$$');
+        v.vod_links = urls.map((u) => ({ name: panName(u) || '链接', url: u }));
+        warn('dr empty, raw links n=' + urls.length);
+      }
+      log('detail', v.vod_name, 'links=' + urls.length, 'from=' + v.vod_play_from);
+      list.push(v);
+    }
+    return { list };
+  },
+  search: async (req) => {
+    const cfg = await getCfg(req);
+    const wd = S(req.body && req.body.wd).trim();
+    if (!wd) return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] };
+    const count = Number(cfg.count);
+    const per = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+    const chans = channelsOf(cfg);
+    const results = await Promise.all(chans.map(async (c) => {
+      try {
+        const html = await fetchText(cfg.base + '/s/' + c.id + '?q=' + encodeURIComponent(wd));
+        let items = parsePage(html, c.id).reverse().filter((it) => it.panLinks.length);
+        if (per) items = items.slice(0, per);
+        return items.map((it) => vod(it, cfg, c.name));
+      } catch (e) { warn('search channel fail', c.id, e && e.message); return []; }
+    }));
+    const list = results.flat();
+    log('search q=' + wd, 'channels=' + chans.map((c) => c.id).join(','), 'list=' + list.length);
+    return { page: 1, pagecount: 1, limit: list.length || 20, total: list.length, list };
+  },
+  play: async (req) => pr(req),
+};
+
+const api = async function (t) {
+  t.post('/init', handlers.init);
+  t.post('/home', handlers.home);
+  t.post('/homeVod', handlers.home);
+  t.post('/category', handlers.category);
+  t.post('/detail', handlers.detail);
+  t.post('/search', handlers.search);
+  t.post('/play', handlers.play);
+  t.get('/proxy/:site/:what/:flag/:shareId/:fileId/:end', fr);
+};
+api.__tgFcij5v327 = true;
+
+// ---------- 配置页铅笔入口: AU 映射补 nodejs_tgfcij5 ----------
+try {
+  const wb = globalThis.websiteBundle;
+  if (typeof wb === 'string') {
+    const anchor = "nodejs_tgchannel: { api: '/tgchannel/config', type: 'tg' },";
+    const n = wb.split(anchor).length - 1;
+    if (n === 1 && !wb.includes('nodejs_tgfcij5')) {
+      const next = wb.split(anchor).join(anchor + "\n  nodejs_tgfcij5: { api: '/tgchannel/config', type: 'tg' },");
+      new Function(next);
+      globalThis.websiteBundle = next;
+      log('website patch applied: AU nodejs_tgfcij5 count=1');
+    } else warn('website patch skipped anchor count=' + n);
+  } else warn('websiteBundle not string, patch skipped');
+} catch (e) { warn('website patch fail, original kept', e && e.message); }
+
+// ---------- 注册站源 Cd TG搜 (Prx tgchannel 不动) ----------
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      let r;
+      try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+      const apply = function (list) {
+        try {
+          if (Array.isArray(list) && !list.some((s) => s && s.meta && s.meta.key === 'tgfcij5')) {
+            const at = list.findIndex((s) => s && s.meta && s.meta.key === 'tgchannel');
+            const spider = { meta: { key: 'tgfcij5', name: 'Cd TG搜', type: 3 }, api };
+            if (at >= 0) list.splice(at + 1, 0, spider); else list.push(spider);
+            log('Cd TG搜 registered after tgchannel, list n=' + list.length);
+          }
+        } catch (e) { warn('apply fail', e && e.message); }
+        return list;
+      };
+      if (r && typeof r.then === 'function') return r.then(apply);
+      return apply(r);
+    };
+    log('$Br wrapped tg-fcij5-v327');
+  } else warn('$Br not found');
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+
+globalThis.__TG327_TEST = { SEG, handlers, parsePage, cleanTitle, cleanCustom, channelsOf };
+log('loaded', SEG);
+})();
+// ===== end tg-fcij5-v327 =====
+// ===== tg-editor-pin-v328 (appended segment, baseline v327) =====
+// Kimura 2026-12-30 真机: 装 v327 后配置页铅笔编辑器里
+// channelUsername/homeChannelUsername 仍显示 douerpan、zyfb123,
+// channelNameMap 仍豆儿盘/豆儿123。根因: v327 只在 Cd TG搜 spider
+// getCfg 时迁移剥豆儿, 编辑器 GET /website/tgchannel/config 走原
+// 核心默认 (rvr/bpi 豆儿) / 存量配置回显, 没剥; 没先打开 TG搜
+// 就先开编辑器必现。本段照 eporg286 catServerFactory HTTP 拦截
+// 先例, 只拦 /website/tgchannel/config 三个方法:
+//  GET 回显改写: channel/home 只显 fcij5 + 用户自定义 (剥
+//    douerpan/zyfb123), channelNameMap 只 {fcij5:动漫动画}+自定义名,
+//    url/count/pic 原样不动 (镜像值保留)。
+//  PUT 保存改写: 同上剥豆儿、fcij5 置首, 自定义保留, url 不动。
+//  DELETE 重置: 原行为删整份 /tgchannel; 本段重置后写回
+//    fcij5/动漫动画, 并保留 url/count/pic (镜像不丢)。
+// 另启动时 db 一到手就迁移存量 (剥豆儿写回), 不等 spider init。
+// Prx TgGDrile 热播与 Cd TG搜功能不动。
+// 追加排序 pin (Kimura 同日定, 后纠正以最新为准): Prx TgGDrile
+// 热播(tgchannel) 放 Cd JJ搜(jjsou) 下面, 不放 Cd GDrile热播
+// 下面; Cd TG搜位置不动。前排照旧 Cpy鸭鸭影视(gyys) >
+// Cd GDrile热播(gdrile) > Cd我的鸭鸭(mymovie) > Cd木偶(muou),
+// TG搜²等其余相对序不动。照 site-order-v268 三处一起排
+// ($Br 注册表 / db /sites/list 保存序 / iUi·sUi video.sites),
+// 手动拖走重启回来照原 pin 机制。
+// 追加海报修 (Kimura 同日真机: 镜像模式能播海报全空): 镜像 worker
+// 把海报改写成相对路径 /img/cdnN.telesco.pe/file/... , spider 原样
+// 出 vod_pic 壳子加载不了; t.me 刮的 telesco.pe 直链切镜像后手机
+// 直连也打不开。本段拦截 Prx/TG搜 home/category/search/detail
+// 响应统一补全: /img/ 相对 -> 镜像域名绝对; telesco 绝对 + 镜像
+// base -> 镜像 /img/ 代理; 镜像相对 + t.me base -> telesco 直链。
+// 镜像 worker 同批加 fcij5 白名单 (原只 GDrile 频道, TG搜镜像 404)。
+// 追加线路去重 (Kimura 同日真机: 星光大赏详情嘉宾席/主舞台重复
+// 两遍, Cd GDrile热播只有两条; caption 实测只有一条光鸭链接,
+// 重复出在 detail 展开层): detail 响应按线路名+集链接组精确
+// 去重 (同分享同线路只留一条), 不同盘/不同线路/不同集不误删,
+// vod_links 按 url 去重。整段删回 v327。日志 [tg328]。
+;(() => {
+'use strict';
+if (globalThis.__TG_EDITOR_PIN_V328) return;
+globalThis.__TG_EDITOR_PIN_V328 = true;
+const SEG = 'tg-editor-pin-v328';
+function log(...a) { try { console.log('[tg328] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[tg328] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const BUILTIN = 'fcij5';
+const BUILTIN_NAME = '动漫动画';
+const REMOVED = ['douerpan', 'zyfb123'];
+
+// ---------- 频道列表清理 (照 v327 cleanCustom) ----------
+function splitList(v) {
+  if (Array.isArray(v)) return v.map((x) => S(x).trim()).filter(Boolean);
+  return S(v).split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+}
+function normId(c) {
+  return S(c).replace(/^@/, '').replace(/^https?:\/\/t\.me\/(s\/)?/i, '').replace(/\/.*$/, '').trim();
+}
+function cleanCustom(list) {
+  const out = [];
+  for (const c of splitList(list)) {
+    const id = normId(c);
+    if (!id || id === BUILTIN || REMOVED.includes(id)) continue;
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+function cleanNameMap(m) {
+  const out = {};
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const [k, v] of Object.entries(m)) {
+      const id = normId(k);
+      if (!id || REMOVED.includes(id) || id === BUILTIN) continue;
+      if (typeof v === 'string' && v.trim()) out[id] = v;
+    }
+  }
+  return out;
+}
+// 编辑器回显/保存形态: fcij5 置首 + 自定义, nameMap fcij5:动漫动画 + 自定义名
+function editorFields(src) {
+  const o = src && typeof src === 'object' ? src : {};
+  return {
+    channelUsername: [BUILTIN].concat(cleanCustom(o.channelUsername)),
+    homeChannelUsername: [BUILTIN].concat(cleanCustom(o.homeChannelUsername)),
+    channelNameMap: Object.assign({ [BUILTIN]: BUILTIN_NAME }, cleanNameMap(o.channelNameMap)),
+  };
+}
+function rewriteGetData(data) {
+  if (!data || typeof data !== 'object') return data;
+  const f = editorFields(data);
+  data.channelUsername = f.channelUsername;
+  data.homeChannelUsername = f.homeChannelUsername;
+  data.channelNameMap = f.channelNameMap;
+  return data; // url/count/pic 不动
+}
+function rewritePutBody(body) {
+  if (!body || typeof body !== 'object') return body;
+  const f = editorFields(body);
+  body.channelUsername = f.channelUsername;
+  body.homeChannelUsername = f.homeChannelUsername;
+  body.channelNameMap = f.channelNameMap;
+  return body; // url/count/pic 不动
+}
+
+// ---------- db 捕获 + 启动迁移存量 ----------
+let capturedDb = null;
+let migrated = false;
+async function migrateDb(db) {
+  if (!db || migrated) return;
+  migrated = true;
+  try {
+    const cfg = (db.getObjectDefault ? await db.getObjectDefault('/tgchannel', {}) : {}) || {};
+    const has = (k) => Object.prototype.hasOwnProperty.call(cfg, k);
+    const f = editorFields(cfg);
+    const curCh = splitList(cfg.channelUsername).map(normId);
+    const curHome = splitList(cfg.homeChannelUsername).map(normId);
+    const curMap = cfg.channelNameMap && typeof cfg.channelNameMap === 'object' ? cfg.channelNameMap : {};
+    const need = !has('channelUsername') || !has('homeChannelUsername') || !has('channelNameMap')
+      || curCh.join(',') !== f.channelUsername.join(',')
+      || curHome.join(',') !== f.homeChannelUsername.join(',')
+      || REMOVED.some((k) => k in curMap) || curMap[BUILTIN] !== BUILTIN_NAME;
+    if (need && db.push) {
+      await db.push('/tgchannel/channelUsername', f.channelUsername.join(','));
+      await db.push('/tgchannel/homeChannelUsername', f.homeChannelUsername.join(','));
+      await db.push('/tgchannel/channelNameMap', f.channelNameMap);
+      log('db migrated editor channels=' + f.channelUsername.join(','), 'url kept=' + S(cfg.url || '(default)'));
+    } else log('db already clean channels=' + curCh.join(','));
+  } catch (e) { warn('migrate fail', e && e.message); }
+}
+async function resetRestore(db, keep) {
+  // DELETE 原行为删整份 /tgchannel 后: 写回 fcij5 动漫动画 + 保留 url/count/pic
+  try {
+    if (!db || !db.push) { warn('reset restore skipped, no db'); return; }
+    if (keep && keep.url !== undefined) await db.push('/tgchannel/url', keep.url);
+    if (keep && keep.count !== undefined) await db.push('/tgchannel/count', keep.count);
+    if (keep && keep.pic !== undefined) await db.push('/tgchannel/pic', keep.pic);
+    await db.push('/tgchannel/channelUsername', BUILTIN);
+    await db.push('/tgchannel/homeChannelUsername', BUILTIN);
+    await db.push('/tgchannel/channelNameMap', { [BUILTIN]: BUILTIN_NAME });
+    log('reset restored fcij5 动漫动画, url kept=' + S(keep && keep.url));
+  } catch (e) { warn('reset restore fail', e && e.message); }
+}
+
+
+// ---------- 海报补全 + detail 线路去重 ----------
+function normBase(u) {
+  let b = S(u).trim().replace(/\/+$/, '');
+  b = b.replace(/\/s\/[^/]+$/i, '');
+  if (!/^https?:\/\//i.test(b)) return 'https://t.me';
+  return b;
+}
+async function currentBase() {
+  try {
+    if (capturedDb && capturedDb.getObjectDefault) {
+      const cfg = (await capturedDb.getObjectDefault('/tgchannel', {})) || {};
+      if (cfg.url) return normBase(cfg.url);
+    }
+  } catch (e) {}
+  return 'https://t.me';
+}
+function normalizePic(pic, base) {
+  const p = S(pic).trim();
+  if (!p) return p;
+  const isMirror = !/^https?:\/\/t\.me$/i.test(base);
+  if (p.startsWith('/img/')) {
+    // 镜像改写的相对海报: 镜像模式补镜像域名, t.me 模式还原 telesco 直链
+    return isMirror ? base + p : 'https://' + p.slice(5);
+  }
+  if (p.startsWith('//')) return 'https:' + p;
+  const m = p.match(/^https?:\/\/(cdn\d+\.(?:telesco\.pe|telegram-cdn\.org))(\/file\/.+)$/i);
+  if (m && isMirror) return base + '/img/' + m[1] + m[2];
+  return p;
+}
+function dedupeDetailVod(v) {
+  if (!v || typeof v !== 'object') return 0;
+  let removed = 0;
+  const froms = S(v.vod_play_from).split('$$$');
+  const urls = S(v.vod_play_url).split('$$$');
+  if (froms.length > 1 && froms.length === urls.length) {
+    const seen = new Set(); const kf = []; const ku = [];
+    for (let i = 0; i < froms.length; i++) {
+      // 分享 id 藏在集链接里: 线路名 + 整组集链接为键, 精确重复才删
+      const key = froms[i] + '\n' + urls[i];
+      if (seen.has(key)) { removed++; continue; }
+      seen.add(key); kf.push(froms[i]); ku.push(urls[i]);
+    }
+    if (removed) { v.vod_play_from = kf.join('$$$'); v.vod_play_url = ku.join('$$$'); }
+  }
+  if (Array.isArray(v.vod_links) && v.vod_links.length > 1) {
+    const seen = new Set(); const kept = [];
+    for (const l of v.vod_links) {
+      const key = S(l && l.name) + '\n' + S(l && l.url);
+      if (seen.has(key)) { removed++; continue; }
+      seen.add(key); kept.push(l);
+    }
+    if (kept.length !== v.vod_links.length) v.vod_links = kept;
+  }
+  return removed;
+}
+async function fixSpiderJson(json, action) {
+  if (!json || !Array.isArray(json.list)) return json;
+  const base = await currentBase();
+  let pics = 0, dedup = 0;
+  for (const v of json.list) {
+    if (v && v.vod_pic) {
+      const next = normalizePic(v.vod_pic, base);
+      if (next !== v.vod_pic) { v.vod_pic = next; pics++; }
+    }
+    if (action === 'detail') dedup += dedupeDetailVod(v);
+  }
+  if (pics || dedup) log('spider ' + action + ' base=' + base + ' picsFixed=' + pics + ' linesDeduped=' + dedup);
+  return json;
+}
+
+// ---------- HTTP 拦截 (照 eporg286 catServerFactory 先例) ----------
+function isTgConfig(pathname) {
+  return pathname === '/website/tgchannel/config' || pathname === '/tgchannel/config';
+}
+function fakeReqOf(req, raw) {
+  const { Readable } = require('node:stream');
+  const fakeReq = Readable.from(raw && raw.length ? [raw] : []);
+  fakeReq.headers = Object.assign({}, req.headers, { 'content-length': String(raw ? raw.length : 0) });
+  fakeReq.method = req.method; fakeReq.url = req.url;
+  fakeReq.httpVersion = req.httpVersion; fakeReq.socket = req.socket; fakeReq.connection = req.connection;
+  return fakeReq;
+}
+function captureRes(res, onJson) {
+  const out = [];
+  const origEnd = res.end.bind(res), origHead = res.writeHead.bind(res);
+  let status = 200, headers = {};
+  res.writeHead = function (code, h) { status = code; if (h) headers = Object.assign(headers, h); return res; };
+  res.write = function (c) { if (c) out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; };
+  res.end = function (c) {
+    if (c && typeof c !== 'function') out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+    const text = Buffer.concat(out).toString('utf8');
+    const finish = function (finalText) {
+      const h = Object.assign({}, headers);
+      delete h['content-length']; delete h['Content-Length'];
+      origHead(status, h);
+      origEnd(finalText);
+    };
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) {}
+    if (!json || typeof json !== 'object') return finish(text);
+    Promise.resolve()
+      .then(function () { return onJson(json); })
+      .then(function (next) { finish(JSON.stringify(next || json)); })
+      .catch(function (e) { warn('intercept rewrite fail', e && e.message); finish(text); });
+  };
+}
+function httpIntercept(handler) {
+  return function (req, res) {
+    try {
+      const u = new URL(req.url || '/', 'http://x');
+      const sm = u.pathname.match(/^\/spider\/(tgchannel|tgfcij5)\/3\/(home|homeVod|category|search|detail)$/);
+      if (sm && S(req.method).toUpperCase() === 'POST') {
+        captureRes(res, function (json) { return fixSpiderJson(json, sm[2]); });
+        return handler(req, res);
+      }
+      if (!isTgConfig(u.pathname)) return handler(req, res);
+      const method = S(req.method).toUpperCase();
+      if (method === 'GET') {
+        captureRes(res, function (json) {
+          if (json.data) rewriteGetData(json.data);
+          log('editor GET echo channels=' + ((json.data && json.data.channelUsername) || []).join(','));
+          return json;
+        });
+        return handler(req, res);
+      }
+      if (method === 'PUT') {
+        const chunks = [];
+        req.on('data', function (c) { chunks.push(c); });
+        req.on('end', function () {
+          let raw = Buffer.concat(chunks);
+          try {
+            const body = JSON.parse(raw.toString('utf8') || '{}');
+            rewritePutBody(body);
+            raw = Buffer.from(JSON.stringify(body));
+            log('editor PUT save channels=' + body.channelUsername.join(','), 'url=' + S(body.url));
+          } catch (e) { warn('PUT parse fail, passthrough', e && e.message); }
+          return handler(fakeReqOf(req, raw), res);
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        // 先读存量 url/count/pic, 原 handler 删整份后写回保留 + fcij5
+        const db = capturedDb;
+        const pre = (async function () {
+          try {
+            if (db && db.getObjectDefault) {
+              const cfg = (await db.getObjectDefault('/tgchannel', {})) || {};
+              return { url: cfg.url, count: cfg.count, pic: cfg.pic };
+            }
+          } catch (e) { warn('reset pre-read fail', e && e.message); }
+          return {};
+        })();
+        captureRes(res, async function (json) {
+          const keep = await pre;
+          await resetRestore(db, keep);
+          return json;
+        });
+        return handler(req, res);
+      }
+      return handler(req, res);
+    } catch (e) { warn('httpIntercept fail', e && e.message); return handler(req, res); }
+  };
+}
+try {
+  if (typeof globalThis.catServerFactory === 'function') {
+    const origFactory = globalThis.catServerFactory;
+    globalThis.catServerFactory = function (handler) { return origFactory(httpIntercept(handler)); };
+    log('catServerFactory wrapped tg-editor-pin-v328');
+  } else warn('catServerFactory not found, editor intercept skipped');
+} catch (e) { warn('wrap intercept fail', e && e.message); }
+
+// ---------- 站源排序 pin (照 site-order-v268, PIN 加 tgchannel/muou) ----------
+const PIN = ['gdrile', 'mymovie', 'muou'];
+const ANCHOR = 'gyys'; // Cpy 鸭鸭影视
+function keyOf(e) {
+  if (!e) return '';
+  if (e.meta && e.meta.key) return e.meta.key;
+  return String(e.key || '').replace(/^nodejs_/, '');
+}
+function nameOf(e) {
+  if (!e) return '';
+  return (e.meta && e.meta.name) || e.name || '';
+}
+function reorder(list) {
+  if (!Array.isArray(list) || list.length < 2) return false;
+  const before = list.map(keyOf).join(',');
+  const pinned = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (PIN.indexOf(keyOf(list[i])) >= 0) pinned.unshift(list.splice(i, 1)[0]);
+  }
+  pinned.sort(function (a, b) { return PIN.indexOf(keyOf(a)) - PIN.indexOf(keyOf(b)); });
+  let at = -1;
+  for (let i = 0; i < list.length; i++) if (keyOf(list[i]) === ANCHOR) { at = i + 1; break; }
+  if (at < 0) {
+    for (let i = list.length - 1; i >= 0; i--) if (/^Cpy(\s|$)/.test(nameOf(list[i]))) { at = i + 1; break; }
+  }
+  if (at < 0) {
+    at = list.length;
+    for (let i = 0; i < list.length; i++) if (/^Cd(\s|$)/.test(nameOf(list[i]))) { at = i; break; }
+  }
+  if (pinned.length) list.splice.apply(list, [at, 0].concat(pinned));
+  // Prx TgGDrile 热播 放 Cd JJ搜 下面 (第二锚点, Cd TG搜不动, 其余相对序不动)
+  const tgAt = list.findIndex(function (e) { return keyOf(e) === 'tgchannel'; });
+  const jjAt = list.findIndex(function (e) { return keyOf(e) === 'jjsou'; });
+  if (tgAt >= 0 && jjAt >= 0 && tgAt !== jjAt + 1) {
+    const tg = list.splice(tgAt, 1)[0];
+    const jj2 = list.findIndex(function (e) { return keyOf(e) === 'jjsou'; });
+    list.splice(jj2 + 1, 0, tg);
+  }
+  return list.map(keyOf).join(',') !== before;
+}
+try {
+  if (typeof $Br === 'function') {
+    const origBr = $Br;
+    $Br = function () {
+      const ctx = arguments[0] || {};
+      if (ctx && ctx.db && !capturedDb) { capturedDb = ctx.db; migrateDb(capturedDb); }
+      let r;
+      try { r = origBr.apply(null, arguments); } catch (e) { warn('orig $Br fail', e && e.message); throw e; }
+      const pin = async function (list) {
+        try {
+          if (Array.isArray(list)) {
+            const changed = reorder(list);
+            log('registry pinned changed=' + changed + ' head=' + list.slice(0, 10).map(function (s) { return nameOf(s) || '?'; }).join(' | '));
+            const db = ctx.db || capturedDb;
+            if (db && db.getObjectDefault && db.push) {
+              const saved = await db.getObjectDefault('/sites', {});
+              const savedList = saved && Array.isArray(saved.list) ? saved.list : null;
+              if (savedList && savedList.length > 1 && reorder(savedList)) {
+                await db.push('/sites/list', savedList);
+                log('saved /sites/list pinned n=' + savedList.length +
+                  ' head=' + savedList.slice(0, 10).map(function (e) { return (e && (e.name || e.key)) || '?'; }).join(' | '));
+              }
+            }
+          }
+        } catch (e) { warn('pin fail', e && e.message); }
+        return list;
+      };
+      if (r && typeof r.then === 'function') return r.then(pin);
+      return pin(r);
+    };
+    log('$Br wrapped tg-editor-pin-v328 (db capture + pin)');
+  } else warn('$Br not found');
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+try {
+  if (typeof iUi === 'function' && typeof sUi === 'function') {
+    const origI = iUi, origS = sUi;
+    const repin = function (t) {
+      try { if (t && t.video && Array.isArray(t.video.sites)) reorder(t.video.sites); } catch (e) { warn('repin fail', e && e.message); }
+    };
+    iUi = async function (t, e) { const r = await origI(t, e); repin(t); return r; };
+    sUi = async function (t, e) { const r = await origS(t, e); repin(t); return r; };
+    log('wrapped iUi/sUi repin v328');
+  }
+} catch (e) { warn('wrap iUi/sUi fail', e && e.message); }
+
+globalThis.__TG328_TEST = { SEG, PIN, ANCHOR, reorder, keyOf, editorFields, rewriteGetData, rewritePutBody, cleanCustom, normalizePic, dedupeDetailVod, fixSpiderJson };
+log('loaded', SEG);
+})();
+// ===== end tg-editor-pin-v328 =====
