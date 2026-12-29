@@ -56010,3 +56010,353 @@ globalThis.__TG328_TEST = { SEG, PIN, ANCHOR, reorder, keyOf, editorFields, rewr
 log('loaded', SEG);
 })();
 // ===== end tg-editor-pin-v328 =====
+
+// ===== tg-remarks-v329 (appended segment, baseline v328) =====
+// Kimura 2026-12-30 定 Prx TgGDrile 热播海报备注行: 更新剧只显示
+// 「更新至EP几」, 完结剧备注留空不显示, 电影
+// 显示视频规格分辨率 (4K/2160P/1080P 等, 取 caption 规格行真实值
+// 不编)。原备注是子分类+规格行+大小挤一起 (截图欧美共120集9.xG)。
+// 只改 Prx (tgchannel) home/category/search 列表备注, detail 不动
+// (详情仍规格+大小); Cd GDrile热播备注是子分类+年份+评分, 形态
+// 不同, 不动。MV 保留共几支, 电影系列保留共几部, 规格行没有
+// 集数/分辨率的留空不编。照 v328 HTTP 拦截先例, 按 vod_id
+// tg326:<mid> 查 v326 索引取分类/子分类/规格行判定, 查不到时
+// 按原备注串兜底解析。整段删回 v328。日志 [tg329]。
+;(() => {
+'use strict';
+if (globalThis.__TG_REMARKS_V329) return;
+globalThis.__TG_REMARKS_V329 = true;
+const SEG = 'tg-remarks-v329';
+function log(...a) { try { console.log('[tg329] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[tg329] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+
+// ---------- 备注判定 (规格行真实值) ----------
+function updateEp(spec) {
+  const r = S(spec);
+  let m = r.match(/(?:更至|更新至)\s*(?:S\d{1,2})?EP?0*(\d+)/i);
+  if (m) return parseInt(m[1], 10);
+  m = r.match(/(?:更至|更新至)\s*第?0*(\d+)\s*集/);
+  if (m) return parseInt(m[1], 10);
+  m = r.match(/自动更新\s*0*(\d{1,4})(?!\d)/);
+  if (m) return parseInt(m[1], 10);
+  // 更新08/更新114 是集数; 更新1220 是日期 (综艺), 4 位不认
+  m = r.match(/更新\s*0*(\d{1,3})(?!\d)/);
+  if (m) return parseInt(m[1], 10);
+  return 0;
+}
+function isCompleted(spec) {
+  const r = S(spec);
+  return /共\s*\d+\s*集/.test(r) || /全\s*\d+\s*集/.test(r)
+    || /\d+\s*集全/.test(r) || /S\d{1,2}全/i.test(r) || /完结/.test(r);
+}
+const RES_RANK = { '8K': 80, '4K': 40, '2160P': 40, '2K': 20, '1440P': 20, '1080P': 10, '720P': 7, '480P': 4, '蓝光原盘': 9, '原盘REMUX': 9 };
+function resolution(spec) {
+  const r = S(spec).toUpperCase();
+  const found = [];
+  const re = /(8K|4K|2K|2160P|1440P|1080P|720P|480P|蓝光原盘|原盘REMUX)/g;
+  let m;
+  while ((m = re.exec(r))) found.push(m[1]);
+  if (!found.length) return '';
+  found.sort((a, b) => (RES_RANK[b] || 0) - (RES_RANK[a] || 0));
+  return found[0];
+}
+function remarkOf(it, fallback) {
+  const cat = it ? S(it.c) : '';
+  const sub = it ? S(it.s) : '';
+  const spec = it ? S(it.r) : S(fallback);
+  const ep = updateEp(spec);
+  if (ep > 0) return '更新至EP' + ep;
+  const isMovie = cat === '国际电影' || cat === '香港电影' || sub === '电影'
+    || (!it && /(^|\s)电影(\s|$)/.test(spec));
+  if (isMovie) {
+    const res = resolution(spec);
+    if (res) return res;
+    const parts = spec.match(/共\s*(\d+)\s*部/);
+    if (parts) return '共' + parts[1] + '部';
+    return '';
+  }
+  if (cat === 'MV') {
+    const mv = spec.match(/共\s*(\d+)\s*支/);
+    return mv ? '共' + mv[1] + '支' : '';
+  }
+  if (isCompleted(spec)) return ''; // 完结留空 (Kimura 定)
+  if (!it) {
+    // 兜底 (索引查不到, 如冷搜索): 有分辨率无集数按电影规格出
+    const res = resolution(spec);
+    if (res) return res;
+    const parts = spec.match(/共\s*(\d+)\s*部/);
+    if (parts) return '共' + parts[1] + '部';
+  }
+  return '';
+}
+function itemOf(v) {
+  try {
+    const m = S(v && v.vod_id).match(/^tg326:(\d+)$/);
+    if (!m) return null;
+    const T = globalThis.__TG326_TEST;
+    const st = T && T.state && T.state();
+    if (st && st.byMid) return st.byMid.get(parseInt(m[1], 10)) || null;
+  } catch (e) { warn('itemOf fail', e && e.message); }
+  return null;
+}
+function fixRemarks(json, action) {
+  if (!json || !Array.isArray(json.list)) return json;
+  let changed = 0;
+  const sample = [];
+  for (const v of json.list) {
+    if (!v || !/^tg326:\d+$/.test(S(v.vod_id))) continue;
+    const next = remarkOf(itemOf(v), v.vod_remarks);
+    if (next !== S(v.vod_remarks)) { v.vod_remarks = next; changed++; }
+    if (sample.length < 5) sample.push(v.vod_name + '=' + (next || '(空)'));
+  }
+  if (changed) log('remarks ' + action + ' changed=' + changed + '/' + json.list.length + ' ' + sample.join(' | '));
+  return json;
+}
+
+// ---------- HTTP 拦截 (照 v328 先例, 只拦 Prx 列表) ----------
+function captureRes(res, onJson) {
+  const out = [];
+  const origEnd = res.end.bind(res), origHead = res.writeHead.bind(res);
+  let status = 200, headers = {};
+  res.writeHead = function (code, h) { status = code; if (h) headers = Object.assign(headers, h); return res; };
+  res.write = function (c) { if (c) out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; };
+  res.end = function (c) {
+    if (c && typeof c !== 'function') out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+    const text = Buffer.concat(out).toString('utf8');
+    const finish = function (finalText) {
+      const h = Object.assign({}, headers);
+      delete h['content-length']; delete h['Content-Length'];
+      origHead(status, h);
+      origEnd(finalText);
+    };
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) {}
+    if (!json || typeof json !== 'object') return finish(text);
+    Promise.resolve()
+      .then(function () { return onJson(json); })
+      .then(function (next) { finish(JSON.stringify(next || json)); })
+      .catch(function (e) { warn('intercept rewrite fail', e && e.message); finish(text); });
+  };
+}
+function httpIntercept(handler) {
+  return function (req, res) {
+    try {
+      const u = new URL(req.url || '/', 'http://x');
+      const sm = u.pathname.match(/^\/spider\/tgchannel\/3\/(home|homeVod|category|search)$/);
+      if (sm && S(req.method).toUpperCase() === 'POST') {
+        captureRes(res, function (json) { return fixRemarks(json, sm[1]); });
+      }
+      return handler(req, res);
+    } catch (e) { warn('httpIntercept fail', e && e.message); return handler(req, res); }
+  };
+}
+try {
+  if (typeof globalThis.catServerFactory === 'function') {
+    const origFactory = globalThis.catServerFactory;
+    globalThis.catServerFactory = function (handler) { return origFactory(httpIntercept(handler)); };
+    log('catServerFactory wrapped tg-remarks-v329');
+  } else warn('catServerFactory not found, remarks intercept skipped');
+} catch (e) { warn('wrap intercept fail', e && e.message); }
+
+globalThis.__TG329_TEST = { SEG, remarkOf, updateEp, isCompleted, resolution, fixRemarks };
+log('loaded', SEG);
+})();
+// ===== end tg-remarks-v329 =====
+// ===== gdrile-remarks-v330 (appended segment, baseline v329) =====
+// Kimura 2026-12-30 定 Cd GDrile热播海报备注也改同 Prx TgGDrile
+// 热播口径 (v329): 更新剧只显示「更新至EP几」, 完结剧备注留空,
+// 电影显示规格分辨率。原备注子分类+年份+评分 (截图综艺/电影2026
+// 8分/国产剧2026)。
+// 数据字段实测: Cd 列表接口只有 id/title/cover/rate/year/sub/cat/
+// episodes_info(空), 没有规格/集数/更新状态; 详情 subject.intro
+// 首句带规格 (热播/k频道条目, 如新聊斋 intro「4K SDR 更至EP31」),
+// 其余分类 intro 是剧情简介无规格。TG 频道索引 (v326) 条目带
+// g=GDrileID 与 Cd vod_id 精确对应, 规格行 r 与 Prx 同源同口径。
+// 取数: 先 TG 索引按 gid 查 (复用 v329 remarkOf 判定, 与 Prx
+// 一模一样); 索引未加载/查不到 (含网站用户自建 2 条不在频道)
+// 时详情 intro 首句规格兜底 (并发 8 + 10 分钟缓存), 并后台触发
+// ensureIndex 建索引供后续列表; 字段缺失留空不编。只改 Cd
+// home/category/search 列表备注, detail 不动, Prx 不动。
+// 整段删回 v329。日志 [gd330]。
+;(() => {
+'use strict';
+if (globalThis.__GDRILE_REMARKS_V330) return;
+globalThis.__GDRILE_REMARKS_V330 = true;
+const SEG = 'gdrile-remarks-v330';
+function log(...a) { try { console.log('[gd330] ' + new Date().toISOString(), ...a); } catch (e) {} }
+function warn(...a) { try { console.warn('[gd330] ' + new Date().toISOString(), ...a); } catch (e) {} }
+const S = (v) => (v == null ? '' : String(v));
+const crypto = require('node:crypto');
+const BASE = 'https://pan.lubao88.dpdns.org';
+const GATE_COOKIE = 'gdrile_gate=' + crypto.createHash('sha256').update('gdrile-gate:wucaishi').digest('hex');
+
+// ---------- db 捕获 (照包内 gyci 先例 $Br ctx.db) ----------
+let capturedDb = null;
+try {
+  if (typeof $Br === 'function' && !$Br.__gd330) {
+    const origBr = $Br;
+    $Br = function () {
+      try { const ctx = arguments[0]; if (ctx && ctx.db) capturedDb = ctx.db; } catch (e) {}
+      return origBr.apply(null, arguments);
+    };
+    $Br.__gd330 = true;
+    log('$Br wrapped for db capture');
+  }
+} catch (e) { warn('wrap $Br fail', e && e.message); }
+
+// ---------- TG 索引按 GDrileID 查规格 ----------
+let byGidCache = { at: 0, n: 0, map: null };
+function tgItem(gid) {
+  try {
+    const T = globalThis.__TG326_TEST;
+    const st = T && T.state && T.state();
+    if (!st || !st.items || !st.items.length) return null;
+    if (!byGidCache.map || byGidCache.at !== st.at || byGidCache.n !== st.items.length) {
+      const map = new Map();
+      for (const it of st.items) if (it && it.g) map.set(S(it.g), it);
+      byGidCache = { at: st.at, n: st.items.length, map };
+      log('tg index byGid built n=' + map.size);
+    }
+    return byGidCache.map.get(S(gid)) || null;
+  } catch (e) { warn('tgItem fail', e && e.message); return null; }
+}
+let indexKickAt = 0;
+function kickIndex() {
+  try {
+    const T = globalThis.__TG326_TEST;
+    if (!T || !T.ensureIndex) return;
+    const st = T.state && T.state();
+    if (st && st.items && st.items.length && Date.now() - st.at < 10 * 60 * 1000) return;
+    if (Date.now() - indexKickAt < 60 * 1000) return;
+    indexKickAt = Date.now();
+    const req = capturedDb ? { server: { db: capturedDb } } : null;
+    log('kick tg ensureIndex db=' + (capturedDb ? 'yes' : 'no'));
+    Promise.resolve(T.ensureIndex(req)).then(
+      (s2) => log('tg ensureIndex done items=' + (s2 && s2.items ? s2.items.length : 0)),
+      (e) => warn('tg ensureIndex fail', e && e.message));
+  } catch (e) { warn('kickIndex fail', e && e.message); }
+}
+
+// ---------- 详情 intro 首句规格兜底 ----------
+const detailCache = new Map(); // gid -> {at, remark}
+const DETAIL_TTL = 10 * 60 * 1000;
+function remarkOf(it, fallback) {
+  const R = globalThis.__TG329_TEST;
+  if (R && R.remarkOf) return R.remarkOf(it, fallback);
+  return '';
+}
+function introSpec(intro) {
+  // 只取首句 (规格在首句; 剧情简介里的数字不认)
+  const t = S(intro).trim();
+  const cut = t.search(/。|网盘链接登录后查看|光鸭分享链接登录后查看/);
+  return (cut > 0 ? t.slice(0, cut) : t.slice(0, 80)).trim();
+}
+async function detailRemark(gid) {
+  const hit = detailCache.get(gid);
+  if (hit && Date.now() - hit.at < DETAIL_TTL) return hit.remark;
+  let remark = '';
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(BASE + '/pan/api/detail?id=' + encodeURIComponent(gid), {
+        headers: { Cookie: GATE_COOKIE, Referer: BASE + '/', Accept: 'application/json' },
+        signal: ctrl.signal,
+      });
+      const j = await res.json().catch(() => ({}));
+      const s = (j && j.subject) || {};
+      if (s && (s.cat || s.sub || s.intro)) {
+        remark = remarkOf({ c: S(s.cat), s: S(s.sub), r: introSpec(s.intro) }, '');
+      }
+    } finally { clearTimeout(timer); }
+  } catch (e) { warn('detailRemark fail', gid, e && e.message); }
+  detailCache.set(gid, { at: Date.now(), remark });
+  return remark;
+}
+async function mapLimit(list, limit, fn) {
+  let i = 0;
+  const workers = [];
+  for (let w = 0; w < Math.min(limit, list.length); w++) {
+    workers.push((async () => { while (i < list.length) { const cur = list[i++]; await fn(cur); } })());
+  }
+  await Promise.all(workers);
+}
+
+async function fixRemarks(json, action) {
+  if (!json || !Array.isArray(json.list) || !json.list.length) return json;
+  const t0 = Date.now();
+  let tgHit = 0, detailHit = 0, changed = 0;
+  const misses = [];
+  for (const v of json.list) {
+    if (!v || !v.vod_id || v.vod_id === 'gdrile-login-tip') continue;
+    const it = tgItem(v.vod_id);
+    if (it) {
+      tgHit++;
+      const next = remarkOf(it, v.vod_remarks);
+      if (next !== S(v.vod_remarks)) { v.vod_remarks = next; changed++; }
+    } else misses.push(v);
+  }
+  if (misses.length) {
+    kickIndex();
+    await mapLimit(misses, 8, async (v) => {
+      const next = await detailRemark(S(v.vod_id));
+      if (next) detailHit++;
+      if (next !== S(v.vod_remarks)) { v.vod_remarks = next; changed++; }
+    });
+  }
+  const sample = json.list.slice(0, 6).map((v) => v.vod_name + '=' + (v.vod_remarks || '(空)')).join(' | ');
+  log('remarks ' + action + ' n=' + json.list.length + ' tg=' + tgHit + ' miss=' + misses.length
+    + ' detailHit=' + detailHit + ' changed=' + changed + ' ms=' + (Date.now() - t0) + ' ' + sample);
+  return json;
+}
+
+// ---------- HTTP 拦截 (照 v329 先例, 只拦 Cd 列表) ----------
+function captureRes(res, onJson) {
+  const out = [];
+  const origEnd = res.end.bind(res), origHead = res.writeHead.bind(res);
+  let status = 200, headers = {};
+  res.writeHead = function (code, h) { status = code; if (h) headers = Object.assign(headers, h); return res; };
+  res.write = function (c) { if (c) out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; };
+  res.end = function (c) {
+    if (c && typeof c !== 'function') out.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+    const text = Buffer.concat(out).toString('utf8');
+    const finish = function (finalText) {
+      const h = Object.assign({}, headers);
+      delete h['content-length']; delete h['Content-Length'];
+      origHead(status, h);
+      origEnd(finalText);
+    };
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) {}
+    if (!json || typeof json !== 'object') return finish(text);
+    Promise.resolve()
+      .then(function () { return onJson(json); })
+      .then(function (next) { finish(JSON.stringify(next || json)); })
+      .catch(function (e) { warn('intercept rewrite fail', e && e.message); finish(text); });
+  };
+}
+function httpIntercept(handler) {
+  return function (req, res) {
+    try {
+      const u = new URL(req.url || '/', 'http://x');
+      const sm = u.pathname.match(/^\/spider\/gdrile\/3\/(home|homeVod|category|search)$/);
+      if (sm && S(req.method).toUpperCase() === 'POST') {
+        captureRes(res, function (json) { return fixRemarks(json, sm[1]); });
+      }
+      return handler(req, res);
+    } catch (e) { warn('httpIntercept fail', e && e.message); return handler(req, res); }
+  };
+}
+try {
+  if (typeof globalThis.catServerFactory === 'function') {
+    const origFactory = globalThis.catServerFactory;
+    globalThis.catServerFactory = function (handler) { return origFactory(httpIntercept(handler)); };
+    log('catServerFactory wrapped gdrile-remarks-v330');
+  } else warn('catServerFactory not found, remarks intercept skipped');
+} catch (e) { warn('wrap intercept fail', e && e.message); }
+
+globalThis.__GD330_TEST = { SEG, fixRemarks, tgItem, detailRemark, introSpec, detailCache };
+log('loaded', SEG);
+})();
+// ===== end gdrile-remarks-v330 =====
