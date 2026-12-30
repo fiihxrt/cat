@@ -56535,3 +56535,399 @@ log('loaded', SEG);
   log('loaded', SEG, 'pikpak hosts via GD VPN mixed 127.0.0.1:' + mixedPort + ' when listening');
   globalThis.__PIKPAK_PROXY_V331_TEST = { SEG, isPikpakHost, proxiedFetch, probeMixed, setPort: p => { mixedPort = p; probeCache = { at: 0, ok: false }; } };
 })();
+
+
+// ===== yingtan-v333 (appended segment, baseline v331) =====
+// Da 混世4K (key yingtan): Kimura 2026-12-30 发新版 py 令加回, 播放放服务器
+// 登录会员才能看。主页/分类/搜索/详情照 py 移植 CMS (fkcms.lyyytv.cn)
+// 本地展示不拦; 点播把集标识+账号 token 发 CF 账号服务
+// /api/vip/yingtan-url, 服务端验 VIP/管理员才解密 lvdou+ + 解析口换源 +
+// baidu.con 解密返回直链, 猫包不带密钥逻辑。未登录/未开通 toast 提示。
+// 整段可删回滚 v331。日志 [yingtan333]。
+;(() => {
+  'use strict';
+  if (globalThis.__YINGTAN_V333) return;
+  globalThis.__YINGTAN_V333 = true;
+  const SEG = 'yingtan-v333';
+  function log(...a) { try { console.log('[yingtan333] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  function warn(...a) { try { console.warn('[yingtan333][warn] ' + new Date().toISOString(), ...a); } catch (e) {} }
+  const S = (v) => (v == null ? '' : String(v));
+  const CMS = 'http://fkcms.lyyytv.cn';
+  const ACCOUNT_API = 'https://account.lubao88.dpdns.org';
+  const UA = 'okhttp/4.12.0';
+  const HOME_CATS = [['home', '推荐'], ['1', '最新电影'], ['21', '热播国剧'], ['3', '新外语片'], ['25', '欧美剧'],
+    ['56', '韩剧'], ['28', '港台剧'], ['30', '好莱坞'], ['23', '国漫'], ['24', '国综'],
+    ['29', '少儿动画'], ['22', '短剧'], ['46', '恐怖片'], ['55', '纪录片']];
+  const HOME_KEYS = ['庆余年', '哪吒', '唐诡', '奔跑吧'];
+  const cache = new Map();
+  let dbRef = null;
+
+  function cached(key, ttlMs, fn) {
+    const hit = cache.get(key);
+    if (hit && hit.at > Date.now()) return Promise.resolve(hit.val);
+    return Promise.resolve().then(fn).then((val) => {
+      if (val) cache.set(key, { at: Date.now() + ttlMs, val });
+      return val;
+    });
+  }
+  async function httpJson(method, url, headers, body, timeoutMs) {
+    // fetch 优先 (包内 singbox 站点代理 wrap 覆盖 fetch; VM 直连 http 会被假 IP 劫持)
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 15000) : null;
+      const r = await fetch(url, {
+        method,
+        headers: Object.assign({ 'User-Agent': UA }, headers || {}, body ? { 'content-type': 'application/json' } : {}),
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (timer) clearTimeout(timer);
+      const json = await r.json().catch(() => null);
+      return { status: r.status, json };
+    } catch (e) {}
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      try {
+        const u = new URL(url);
+        const lib = require(u.protocol === 'https:' ? 'node:https' : 'node:http');
+        const data = body ? JSON.stringify(body) : null;
+        const req = lib.request({
+          hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, method,
+          headers: Object.assign({ 'User-Agent': UA }, headers || {},
+            data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}),
+        }, (res) => {
+          const chunks = [];
+          res.on('data', (d) => chunks.push(d));
+          res.on('end', () => {
+            try { finish({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
+            catch (e) { finish({ status: res.statusCode, json: null }); }
+          });
+        });
+        req.on('error', () => finish(null));
+        req.setTimeout(timeoutMs || 15000, () => { try { req.destroy(); } catch (e) {} finish(null); });
+        if (data) req.write(data);
+        req.end();
+      } catch (e) { finish(null); }
+    });
+  }
+  async function cms(path, params) {
+    const q = new URLSearchParams(params || {}).toString();
+    const r = await httpJson('GET', CMS + '/api.php/app/' + path + '?token=&' + q, {}, null, 12000);
+    if (!r || r.status !== 200 || !r.json || !('data' in r.json || 'list' in r.json)) {
+      throw new Error('cms ' + path + ' fail status=' + (r && r.status));
+    }
+    return r.json;
+  }
+  const enc = (...parts) => parts.map((p) => encodeURIComponent(S(p))).join('|');
+  function nxSrc(url) {
+    const m = S(url).match(/^(https?:\/\/[^/]+)\/d\/file\/([0-9a-f]{32,34})\//i);
+    if (!m) return '';
+    let fname = S(url).replace(/\/+$/, '').split('/').pop() || '';
+    if (!fname || !fname.includes('.')) fname = 'v.mp4';
+    return m[1].replace('lyyytw.cn', 'lyyytv.cn') + '/d/file/' + m[2].slice(-32) + '/' + fname;
+  }
+  const vodOf = (i) => ({
+    vod_id: S(i.vod_id), vod_name: S(i.vod_name), vod_pic: S(i.vod_pic),
+    vod_remarks: S(i.vod_remarks), vod_score: S(i.vod_score), vod_year: S(i.vod_year),
+    vod_content: S(i.vod_content),
+  });
+  function homeVods() {
+    return cached('home_vods', 1800000, async () => {
+      const data = await cms('index_video');
+      const vods = []; const seen = new Set();
+      for (const g of data.list || []) {
+        for (const it of (g && g.vlist) || []) {
+          const vid = S(it.vod_id);
+          if (!vid || seen.has(vid)) continue;
+          seen.add(vid); vods.push(vodOf(it));
+          if (vods.length >= 40) return vods;
+        }
+      }
+      return vods;
+    }).catch(() => []);
+  }
+  function homeList() {
+    return cached('home_list', 1800000, async () => {
+      const vods = []; const seen = new Set();
+      for (const key of HOME_KEYS) {
+        try {
+          const data = await cms('search', { text: key, pg: '1' });
+          for (const it of data.list || []) {
+            const vid = S(it.vod_id);
+            if (!vid || seen.has(vid)) continue;
+            seen.add(vid); vods.push(vodOf(it));
+          }
+        } catch (e) {}
+        if (vods.length >= 30) break;
+      }
+      return vods;
+    }).catch(() => []);
+  }
+  async function searchPage(key, pg) {
+    try {
+      const data = await cms('search', { text: key, pg: String(pg) });
+      const out = (data.list || []).map(vodOf);
+      return { list: out, page: pg, pagecount: out.length >= 18 ? pg + 1 : pg, limit: out.length, total: 999999 };
+    } catch (e) {
+      warn('search fail', e && e.message);
+      return { list: [], page: pg, pagecount: pg, limit: 0, total: 0 };
+    }
+  }
+  function linesOf(mediaId, data) {
+    return cached('lines_' + mediaId, 600000, async () => {
+      let d = data;
+      if (!d) { try { d = await cms('video_detail', { id: String(mediaId) }); } catch (e) { return []; } }
+      const dd = d && d.data;
+      if (!dd || typeof dd !== 'object') return [];
+      const names = S(dd.vod_play_from).split('$$$');
+      let players = dd.vod_url_with_player;
+      if (!Array.isArray(players)) {
+        players = S(dd.vod_play_url).split('$$$').map((u, i) => ({ name: names[i] || '', url: u }));
+      }
+      const out = [];
+      players.forEach((s, idx) => {
+        if (!s || typeof s !== 'object') return;
+        const code = S(s.code);
+        const name = S(s.name) || names[idx] || code;
+        const eps = [];
+        for (const entry of S(s.url).split('#')) {
+          const sep = entry.indexOf('$');
+          if (sep <= 0) continue;
+          const t = entry.slice(0, sep).trim();
+          const u = entry.slice(sep + 1).trim();
+          const low = u.toLowerCase();
+          if (!u || low.includes('/d/ty/') || /\/d\/\d+\/file\//.test(low)) continue;
+          eps.push([t, u]);
+        }
+        if (eps.length) out.push([name, code, eps]);
+      });
+      return out;
+    });
+  }
+  function toast(message) {
+    try {
+      if (typeof globalThis.messageToDart === 'function') {
+        globalThis.messageToDart({ action: 'toast', opt: { message, duration: 5 } });
+      }
+    } catch (e) {}
+  }
+  async function accountToken() {
+    try {
+      const st = globalThis.__VIP_TOKEN_SYNC_V265 && globalThis.__VIP_TOKEN_SYNC_V265.state;
+      if (st && st.token) return S(st.token);
+    } catch (e) {}
+    try {
+      if (dbRef && dbRef.getObjectDefault) {
+        const o = await dbRef.getObjectDefault('/caidou_vip252', {});
+        if (o && o.token) return S(o.token);
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  const handlers = {
+    home: async () => {
+      const classes = HOME_CATS.map(([tid, name]) => ({ type_id: tid, type_name: name }));
+      let filters = {};
+      try {
+        const raw = await cached('nav_raw', 21600000, async () => (await cms('nav')).list || []);
+        const FN = { class: '类型', area: '地区', lang: '语言', year: '年份', letter: '字母', by: '排序' };
+        const tids = classes.map((c) => c.type_id);
+        for (const item of raw || []) {
+          const tid = S(item.type_id);
+          if (!tids.includes(tid)) continue;
+          let ext = item.type_extend || {};
+          if (typeof ext === 'string') { try { ext = JSON.parse(ext); } catch (e) { ext = {}; } }
+          const groups = [];
+          for (const k of Object.keys(FN)) {
+            const vals = [];
+            for (const x of S(ext[k]).split(',')) {
+              const v = x.trim();
+              if (v && !vals.includes(v)) vals.push(v);
+            }
+            if (vals.length) groups.push({ key: k, name: FN[k], init: '', value: [{ n: '全部', v: '' }].concat(vals.map((v) => ({ n: v, v }))) });
+          }
+          if (groups.length) filters[tid] = groups;
+        }
+      } catch (e) { filters = {}; }
+      let list = await homeVods();
+      if (!list.length) list = await homeList();
+      log('home classes=' + classes.length, 'list=' + list.length, 'pics=' + list.filter((v) => v.vod_pic).length);
+      return { class: classes, filters, list };
+    },
+    category: async (req) => {
+      const body = (req && req.body) || {};
+      const tid = S(body.id || body.tid || 'home');
+      const pg = Math.max(1, parseInt(body.page, 10) || 1);
+      if (tid === 'home') {
+        let vods = await homeVods();
+        if (!vods.length) vods = await homeList();
+        if (vods.length) return { list: vods, page: 1, pagecount: 1, limit: vods.length, total: vods.length };
+      }
+      if (/^\d+$/.test(tid)) {
+        try {
+          const data = await cms('video', { tid, pg: String(pg), limit: '18' });
+          const lst = data.list || [];
+          if (lst.length) {
+            const out = lst.map(vodOf);
+            const pc = parseInt(data.pagecount, 10) || 999;
+            log('category tid=' + tid, 'pg=' + pg, 'n=' + out.length);
+            return { list: out, page: pg, pagecount: pc, limit: out.length, total: 999999 };
+          }
+        } catch (e) { warn('category fail tid=' + tid, e && e.message); }
+      }
+      return searchPage(tid, pg);
+    },
+    search: async (req) => {
+      const body = (req && req.body) || {};
+      return searchPage(S(body.wd || body.key || body.text), Math.max(1, parseInt(body.page, 10) || 1));
+    },
+    detail: async (req) => {
+      const ids = Array.isArray(req.body && req.body.id) ? req.body.id : [req.body && req.body.id];
+      const mediaId = S(ids[0]).split('#')[0].split('|')[0];
+      if (!mediaId) return { list: [] };
+      let title = ''; let pic = ''; let content = ''; let data = null;
+      try {
+        data = await cms('video_detail', { id: mediaId });
+        const d = (data && data.data) || {};
+        title = S(d.vod_name); pic = S(d.vod_pic); content = S(d.vod_content);
+      } catch (e) { warn('detail cms fail id=' + mediaId, e && e.message); }
+      // 只留四猴线 (Kimura 定版): 灵明=移动云 六耳=天翼云 通臂=联通云 赤尻=BL线路
+      // 优酷/爱奇艺/腾讯/芒果等平台线全部过滤不显示; 线路名+code 双判防源站改名
+      const MONKEY = [
+        ['灵明', '移动云', '4K(YD)'], ['六耳', '天翼云', '4K(123)'],
+        ['通臂', '联通云', '4K(BD)'], ['赤尻', 'BL线路', 'bilibili'],
+      ];
+      const merged = {}; const order = [];
+      for (const [name, code, eps] of await linesOf(mediaId, data)) {
+        const mi = MONKEY.findIndex((m) => m[1] === name || m[2] === code);
+        if (mi < 0) continue;
+        const key = MONKEY[mi][0];
+        if (!merged[key]) { merged[key] = { prio: mi, eps: [], seen: new Set() }; order.push(key); }
+        const slot = merged[key];
+        for (const [etitle, srcUrl] of eps) {
+          const safe = S(etitle).replace(/[#\$|]/g, ' ').trim() || '正片';
+          if (slot.seen.has(safe)) continue;
+          slot.seen.add(safe);
+          const nx = nxSrc(srcUrl);
+          slot.eps.push(safe + '$' + (nx ? enc('nx', nx) : enc('yt', code, srcUrl)));
+        }
+      }
+      const rows = order.filter((k) => merged[k].eps.length)
+        .map((k) => [merged[k].prio, k, merged[k].eps.join('#')])
+        .sort((a, b) => a[0] - b[0]);
+      log('detail id=' + mediaId, 'lines=' + rows.map((r) => r[1]).join('/'), 'eps=' + rows.map((r) => r[2].split('#').length).join('/'));
+      if (!rows.length) return { list: [] };
+      return { list: [{
+        vod_id: mediaId, vod_name: title || '未知影片', vod_pic: pic, vod_content: content,
+        vod_play_from: rows.map((r) => r[1]).join('$$$'),
+        vod_play_url: rows.map((r) => r[2]).join('$$$'),
+      }] };
+    },
+    play: async (req) => {
+      const body = (req && req.body) || {};
+      const id = S(body.id);
+      const token = await accountToken();
+      if (!token) {
+        const msg = '混世4K需登录会员才能看，请先在云备份页登录并开通 VIP（5 元永久）';
+        toast(msg);
+        log('play blocked no-login');
+        return { parse: 0, url: '', msg };
+      }
+      const r = await httpJson('POST', ACCOUNT_API + '/api/vip/yingtan-url',
+        { authorization: 'Bearer ' + token }, { id }, 60000);
+      if (r && r.status === 200 && r.json && r.json.ok && r.json.url) {
+        log('play ok via server flag=' + S(body.flag));
+        return { parse: 0, url: r.json.url, header: r.json.header || {} };
+      }
+      const status = r && r.status;
+      const msg = status === 401 ? '混世4K需登录会员才能看，请先在云备份页登录并开通 VIP（5 元永久）'
+        : status === 403 ? '混世4K需开通 VIP（5 元永久）才能看'
+        : (r && r.json && r.json.error) || '混世4K解析失败，请稍后重试或换线';
+      toast(msg);
+      log('play blocked status=' + status, msg);
+      return { parse: 0, url: '', msg };
+    },
+  };
+
+  const spider = {
+    meta: { key: 'hunshi4k', name: 'Da 混世4K', type: 3 },
+    api: async function (fastify) {
+      fastify.post('/init', async function () { return {}; });
+      fastify.post('/home', handlers.home);
+      fastify.post('/homeVod', handlers.home);
+      fastify.post('/category', handlers.category);
+      fastify.post('/detail', handlers.detail);
+      fastify.post('/search', handlers.search);
+      fastify.post('/play', handlers.play);
+    },
+  };
+
+  // /sites/list 种子: 默认启用, 放 Da 组末尾 (照 twixive seed 形态)
+  let seeded = false;
+  async function seedOnce(db) {
+    const o = await db.getObjectDefault('/sites', {});
+    const list = o && Array.isArray(o.list) ? o.list.slice() : [];
+    if (list.some((s) => s && s.key === 'nodejs_hunshi4k')) return 'present';
+    if (list.length < 20) return 'wait-small-list';
+    let at = list.length;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (/^Da(\s|$)/.test(S(list[i] && list[i].name))) { at = i + 1; break; }
+    }
+    list.splice(at, 0, { key: 'nodejs_hunshi4k', name: 'Da 混世4K', type: 3, enable: true });
+    await db.push('/sites/list', list);
+    log('sites seed yingtan at=' + at, 'n=' + list.length);
+    return 'seeded';
+  }
+  async function seedSites(db) {
+    if (!db || seeded) return;
+    seeded = true;
+    try {
+      await seedOnce(db);
+      for (const ms of [3000, 8000, 20000]) {
+        const t = setTimeout(() => { seedOnce(db).catch(() => {}); }, ms);
+        if (t.unref) t.unref();
+      }
+    } catch (e) { warn('sites seed fail', e && e.message); seeded = false; }
+  }
+
+  try {
+    if (typeof $Br === 'function') {
+      const origBr = $Br;
+      $Br = function () {
+        const ctx = arguments[0] || {};
+        const db = ctx.db || (ctx.server && ctx.server.db) || null;
+        if (db) dbRef = db;
+        let r;
+        try { r = origBr.apply(null, arguments); } catch (e) { warn('register fail', e && e.message); throw e; }
+        if (db) seedSites(db).catch((e) => warn('seed chain fail', e && e.message));
+        const add = function (list) {
+          try {
+            if (Array.isArray(list) && !list.some((s) => s && s.meta && s.meta.key === 'hunshi4k')) {
+              let at = list.length;
+              for (let i = list.length - 1; i >= 0; i--) {
+                const n = (list[i] && list[i].meta && list[i].meta.name) || '';
+                if (/^Da(\s|$)/.test(n)) { at = i + 1; break; }
+              }
+              list.splice(at, 0, spider);
+              log('registered yingtan at=' + at, 'n=' + list.length);
+              try {
+                const SB = globalThis.__SINGBOX_TEST;
+                if (SB && SB.captureRegistry) SB.captureRegistry(list);
+                if (SB && SB.patchSpider) SB.patchSpider(spider);
+              } catch (e) { warn('singbox register fail', e && e.message); }
+            }
+          } catch (e) { warn('register push fail', e && e.message); }
+          return list;
+        };
+        if (r && typeof r.then === 'function') return r.then(add);
+        return add(r);
+      };
+    } else warn('$Br not found');
+  } catch (e) { warn('$Br wrap fail', e && e.message); }
+
+  globalThis.__YINGTAN333_TEST = { SEG, spider, handlers, seedOnce, setDb: (db) => { dbRef = db; } };
+  log('loaded', SEG);
+})();
+// ===== end yingtan-v333 =====
